@@ -15,14 +15,16 @@ export function isHouseStale(lastHour: Date | null, now: Date): boolean {
   return lastHour !== null && now.getTime() - lastHour.getTime() > CONFIG.staleHours * HOUR_MS;
 }
 
-/** True when the item's latest price is from the house's last observed hour (or the hour before it). */
-export function isCurrentlyListed(latestAt: Date | null, lastHour: Date | null): boolean {
-  return latestAt !== null && lastHour !== null && latestAt.getTime() >= lastHour.getTime() - LISTED_TOLERANCE_MS;
+/** True when the item's latest price is from the anchor hour (or the hour before it). The anchor is the hour the state was last refreshed to (the newest latest_at of the house), see HouseInfo.stateHour. */
+export function isCurrentlyListed(latestAt: Date | null, anchor: Date | null): boolean {
+  return latestAt !== null && anchor !== null && latestAt.getTime() >= anchor.getTime() - LISTED_TOLERANCE_MS;
 }
 
 /**
  * The one "now vs norm" verdict, used by the web badge, /api/items, movers and the addon file.
- * `lastHour` is the house's last observed hour; `now` is the request time, or null to leave staleness to the
+ * `lastHour` is the house's last observed hour (staleness); `listedAnchor` is the newest latest_at of the house's
+ * item_state, the hour the state was refreshed to (listed or not): a snapshot kind that failed, or a lagging refresh,
+ * moves lastHour but not what is known about the items. `now` is the request time, or null to leave staleness to the
  * consumer (the addon file: the game judges the file's age itself).
  */
 export function nowVerdict(s: {
@@ -33,11 +35,12 @@ export function nowVerdict(s: {
   hoursListed14d: number;
   hoursObserved14d: number;
   lastHour: Date | null;
+  listedAnchor: Date | null;
   now: Date | null;
 }): { verdict: NowVerdict; pct: number | null } {
   if (s.now !== null && isHouseStale(s.lastHour, s.now)) return { verdict: "stale", pct: null };
   const { latestMarket, median14 } = s;
-  if (latestMarket === null || !isCurrentlyListed(s.latestAt, s.lastHour)) return { verdict: "unlisted", pct: null };
+  if (latestMarket === null || !isCurrentlyListed(s.latestAt, s.listedAnchor)) return { verdict: "unlisted", pct: null };
   if (
     median14 === null ||
     median14 <= 0 ||

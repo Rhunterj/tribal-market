@@ -16,7 +16,7 @@ const base: ItemSummary = {
   daysOfData: 5,
   hoursListed14d: 100,
 };
-const house = { lastHour: LAST_HOUR, hoursObserved14d: 120 };
+const house = { lastHour: LAST_HOUR, stateHour: LAST_HOUR, hoursObserved14d: 120 };
 const NOW = new Date("2026-12-22T10:30:00Z");
 
 describe("toRow", () => {

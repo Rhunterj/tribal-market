@@ -46,6 +46,13 @@ async function fixture(): Promise<Db> {
   return db;
 }
 
+/** hour_log gets `n` more hours without any price data, as when one snapshot kind fails while the other succeeds. */
+async function logHoursAhead(db: Db, n: number) {
+  for (let i = 1; i <= n; i++) {
+    await db.query("INSERT INTO hour_log (house_id, hour) VALUES ($1, $2::timestamptz)", [HOUSE, new Date(NOW.getTime() + i * HOUR).toISOString()]);
+  }
+}
+
 describe("getHouseInfo", () => {
   it("reports the observed range and the 14-day hour count", async () => {
     const db = await fixture();
@@ -65,9 +72,17 @@ describe("getHouseInfo", () => {
     expect(flat!.hoursListed14d).toBe(later.hoursObserved14d);
   });
 
+  it("reports the hour the state was refreshed to (the newest latest_at) apart from the last observed hour", async () => {
+    const db = await fixture();
+    await logHoursAhead(db, 2);
+    const info = await getHouseInfo(db, HOUSE, new Date(NOW.getTime() + 2 * HOUR));
+    expect(info.lastHour).toEqual(new Date(NOW.getTime() + 2 * HOUR));
+    expect(info.stateHour).toEqual(NOW);
+  });
+
   it("is empty for an unknown house", async () => {
     const db = await fixture();
-    expect(await getHouseInfo(db, 99, NOW)).toEqual({ firstHour: null, lastHour: null, hoursObserved14d: 0, weeksOfData: 0 });
+    expect(await getHouseInfo(db, 99, NOW)).toEqual({ firstHour: null, lastHour: null, stateHour: null, hoursObserved14d: 0, weeksOfData: 0 });
   });
 });
 
@@ -179,6 +194,14 @@ describe("getAddonRows", () => {
     expect(rows.map((r) => r.id)).not.toContain(300);
   });
 
+  it("keeps items listed when hour_log is two hours ahead of every latest_at", async () => {
+    const db = await fixture();
+    await logHoursAhead(db, 2);
+    const { rows, house } = await getAddonRows(db, HOUSE, new Date(NOW.getTime() + 2 * HOUR));
+    expect(house.lastHour).toEqual(new Date(NOW.getTime() + 2 * HOUR));
+    expect(rows.map((r) => r.id).sort((a, b) => a - b)).toEqual([100, 7000, 13463, 13468]);
+  });
+
   it("keeps items when the house is stale: the addon judges the file's age itself", async () => {
     const db = await fixture();
     const { rows } = await getAddonRows(db, HOUSE, new Date(NOW.getTime() + 3 * 24 * HOUR));
@@ -205,6 +228,19 @@ describe("getMovers", () => {
     const movers = await getMovers(db, HOUSE, 10, NOW);
     expect(movers.map((m) => m.id)).toEqual([13468, 13463, 100, 7000]);
     expect((await getMovers(db, HOUSE, 2, NOW)).map((m) => m.id)).toEqual([13468, 13463]);
+  });
+
+  it("keeps movers when hour_log is two hours ahead of every latest_at", async () => {
+    const db = await fixture();
+    await logHoursAhead(db, 2);
+    expect((await getMovers(db, HOUSE, 10, new Date(NOW.getTime() + 2 * HOUR))).map((m) => m.id)).toEqual([13468, 13463, 100, 7000]);
+  });
+
+  it("leaves out an item whose latest_at is two hours behind the newest latest_at", async () => {
+    const db = await fixture();
+    await db.query("UPDATE item_state SET latest_at = latest_at - interval '2 hours' WHERE item_id = 13468");
+    expect((await getMovers(db, HOUSE, 10, NOW)).map((m) => m.id)).toEqual([13463, 100, 7000]);
+    expect((await getAddonRows(db, HOUSE, NOW)).rows.map((r) => r.id)).not.toContain(13468);
   });
 
   it("leaves out items that are not currently listed", async () => {

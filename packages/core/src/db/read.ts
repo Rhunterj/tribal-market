@@ -16,7 +16,8 @@ export type ItemSummary = {
   daysOfData: number;
   hoursListed14d: number;
 };
-export type HouseInfo = { firstHour: Date | null; lastHour: Date | null; hoursObserved14d: number; weeksOfData: number };
+/** lastHour: the last observed hour (staleness). stateHour: the newest latest_at of the house's item_state, what "currently listed" is judged against. */
+export type HouseInfo = { firstHour: Date | null; lastHour: Date | null; stateHour: Date | null; hoursObserved14d: number; weeksOfData: number };
 export type HourlyPoint = { t: number; market: number | null; low: number | null; qty: number | null };
 export type DailyPoint = { day: string; low: number; typical: number; high: number; avgQty: number };
 export type ItemDetail = {
@@ -69,10 +70,11 @@ const TRACKED = `SELECT s.item_id AS id, i.name, i.quality, i.icon, s.latest_mar
  * the window refreshState counts each item's listed hours in, so the listed share does not drift with request time.
  */
 export async function getHouseInfo(db: Db, houseId: number, now: Date): Promise<HouseInfo> {
-  const { rows } = await db.query<{ first_hour: Date | null; last_hour: Date | null; observed: number }>(
+  const { rows } = await db.query<{ first_hour: Date | null; last_hour: Date | null; state_hour: Date | null; observed: number }>(
     `WITH h AS (SELECT hour FROM hour_log WHERE house_id = $1 AND hour <= $2::timestamptz),
           l AS (SELECT max(hour) AS last_hour FROM h)
      SELECT (SELECT min(hour) FROM h) AS first_hour, l.last_hour,
+            (SELECT max(latest_at) FROM item_state WHERE house_id = $1) AS state_hour,
             (SELECT count(*) FROM h WHERE h.hour > l.last_hour - interval '14 days')::int AS observed
        FROM l`,
     [houseId, now.toISOString()],
@@ -81,7 +83,7 @@ export async function getHouseInfo(db: Db, houseId: number, now: Date): Promise<
   const firstHour = r?.first_hour ?? null;
   const lastHour = r?.last_hour ?? null;
   const weeksOfData = firstHour && lastHour ? (lastHour.getTime() - firstHour.getTime()) / WEEK_MS : 0;
-  return { firstHour, lastHour, hoursObserved14d: r?.observed ?? 0, weeksOfData };
+  return { firstHour, lastHour, stateHour: r?.state_hour ?? null, hoursObserved14d: r?.observed ?? 0, weeksOfData };
 }
 
 const escapeLike = (q: string) => q.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -111,7 +113,7 @@ async function withVerdicts(db: Db, houseId: number, house: HouseInfo, now: Date
   const out: { item: ItemSummary; pct: number }[] = [];
   for (const row of rows) {
     const item = toSummary(row);
-    const { verdict, pct } = nowVerdict({ ...item, hoursObserved14d: house.hoursObserved14d, lastHour: house.lastHour, now });
+    const { verdict, pct } = nowVerdict({ ...item, hoursObserved14d: house.hoursObserved14d, lastHour: house.lastHour, listedAnchor: house.stateHour, now });
     if ((verdict === "good" || verdict === "bad" || verdict === "normal") && pct !== null) out.push({ item, pct });
   }
   return out;

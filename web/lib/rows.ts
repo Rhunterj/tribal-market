@@ -14,9 +14,9 @@ export type ItemRow = {
   pct: number | null;
 };
 
-/** The item's verdict judged against the house's last observed hour and listed-hours window, at request time `now`. */
-export function toRow(item: ItemSummary, house: Pick<HouseInfo, "lastHour" | "hoursObserved14d">, now: Date): ItemRow {
-  const { verdict, pct } = nowVerdict({ ...item, hoursObserved14d: house.hoursObserved14d, lastHour: house.lastHour, now });
+/** The item's verdict judged against the hour the house's state was refreshed to and the listed-hours window (staleness: the last observed hour), at request time `now`. */
+export function toRow(item: ItemSummary, house: Pick<HouseInfo, "lastHour" | "stateHour" | "hoursObserved14d">, now: Date): ItemRow {
+  const { verdict, pct } = nowVerdict({ ...item, hoursObserved14d: house.hoursObserved14d, lastHour: house.lastHour, listedAnchor: house.stateHour, now });
   return {
     id: item.id,
     name: item.name,
