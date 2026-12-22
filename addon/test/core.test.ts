@@ -78,8 +78,39 @@ describe("Core.lua", () => {
     expect(play('"Horde"', "TribalMarket_Data = nil").tooltip).toEqual(["Item ID: 13468"]);
   });
 
-  it("adds the ID only once when the tooltip is filled twice", () => {
-    expect(play('"Horde"', DATA, 2).tooltip).toHaveLength(3);
+  it("adds the lines again each time the client rebuilds the tooltip, even if it never reports the tooltip as cleared", () => {
+    // The stub tooltip never runs OnTooltipCleared, like a client that rebuilds a tooltip without that script firing.
+    const L = lauxlib.luaL_newstate();
+    lualib.luaL_openlibs(L);
+    const exec = (code: string) => {
+      if (lauxlib.luaL_dostring(L, to_luastring(code)) !== 0) throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
+    };
+    exec(stubs('"Horde"'));
+    exec(read("Format.lua"));
+    exec(DATA);
+    exec(read("Core.lua"));
+    exec(`postCall(GameTooltip, { id = 13468 }); GameTooltip.lines = {}; postCall(GameTooltip, { id = 13468 })
+          return #GameTooltip.lines`);
+    expect(lua.lua_tonumber(L, -1)).toBe(3);
+  });
+
+  it("reports what the tooltip hook has done with /tm debug", () => {
+    const L = lauxlib.luaL_newstate();
+    lualib.luaL_openlibs(L);
+    const exec = (code: string) => {
+      if (lauxlib.luaL_dostring(L, to_luastring(code)) !== 0) throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
+    };
+    exec(stubs('"Horde"'));
+    exec(read("Format.lua"));
+    exec(DATA);
+    exec(read("Core.lua"));
+    exec(`SlashCmdList["TRIBALMARKET"]("debug"); first = printed[#printed]
+          postCall(GameTooltip, { id = 13468 })
+          GameTooltip.AddLine = function() error("boom") end
+          postCall(GameTooltip, { id = 13468 })
+          SlashCmdList["TRIBALMARKET"](" Debug "); return first, printed[#printed]`);
+    expect(to_jsstring(lua.lua_tostring(L, -2))).toBe("Tribal Market debug: hook=processor, calls=0, shown=0, last item=none, last error=none");
+    expect(to_jsstring(lua.lua_tostring(L, -1))).toMatch(/^Tribal Market debug: hook=processor, calls=2, shown=1, last item=13468, last error=.*boom/);
   });
 });
 

@@ -84,16 +84,23 @@ local function itemIdFor(tooltip, tooltipData)
   return nil
 end
 
-local function addLines(tooltip, tooltipData)
-  if tooltip.TribalMarket_added then return end
+-- What the tooltip hook has done this session, for /tm debug.
+local debug = { hook = "none", calls = 0, shown = 0, lastItem = nil, lastError = nil }
+
+-- once: guard against adding twice to the same tooltip contents. Only the older OnTooltipSetItem hook needs it (it can
+-- fire more than once per tooltip); the tooltip data processor calls once per build, and a guard there would hide the
+-- lines for good on a client that rebuilds a tooltip without running OnTooltipCleared.
+local function addLines(tooltip, tooltipData, once)
+  if once and tooltip.TribalMarket_added then return end
   if not (TribalMarket_Format and tooltip.AddLine) then return end
   local id = itemIdFor(tooltip, tooltipData)
+  debug.lastItem = id
   if not id then return end
   local line1, line2 = TribalMarket_Format.Lines(TribalMarket_Data, id, now(), playerFaction(), scanFor(id))
   -- The item ID is shown on every item, with or without price data.
   local idLine = TribalMarket_Format.IdLine and TribalMarket_Format.IdLine(id)
   if not line1 and not idLine then return end
-  tooltip.TribalMarket_added = true
+  if once then tooltip.TribalMarket_added = true end
   if line1 then
     tooltip:AddLine(line1, COLOR_R, COLOR_G, COLOR_B)
   end
@@ -103,12 +110,15 @@ local function addLines(tooltip, tooltipData)
   if idLine then
     tooltip:AddLine(idLine, ID_R, ID_G, ID_B)
   end
+  debug.shown = debug.shown + 1
   if tooltip.Show then tooltip:Show() end
 end
 
-local function safeAddLines(tooltip, tooltipData)
+local function safeAddLines(tooltip, tooltipData, once)
   if type(tooltip) ~= "table" then return end
-  pcall(addLines, tooltip, tooltipData)
+  debug.calls = debug.calls + 1
+  local ok, err = pcall(addLines, tooltip, tooltipData, once)
+  if not ok then debug.lastError = tostring(err) end
 end
 
 local function resetOnClear(tooltip)
@@ -117,27 +127,33 @@ local function resetOnClear(tooltip)
   end
 end
 
-resetOnClear(GameTooltip)
-resetOnClear(ItemRefTooltip)
-
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
   -- Same mechanism Auctionator uses on this client.
   TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, tooltipData)
     if tooltip == GameTooltip or tooltip == ItemRefTooltip then
-      safeAddLines(tooltip, tooltipData)
+      safeAddLines(tooltip, tooltipData, false)
     end
   end)
+  debug.hook = "processor"
 else
+  resetOnClear(GameTooltip)
+  resetOnClear(ItemRefTooltip)
   for _, tooltip in ipairs({ GameTooltip, ItemRefTooltip }) do
     if tooltip and tooltip.HookScript then
-      tooltip:HookScript("OnTooltipSetItem", function(self) safeAddLines(self, nil) end)
+      tooltip:HookScript("OnTooltipSetItem", function(self) safeAddLines(self, nil, true) end)
+      debug.hook = "script"
     end
   end
 end
 
 SLASH_TRIBALMARKET1 = "/tribalmarket"
 SLASH_TRIBALMARKET2 = "/tm"
-SlashCmdList["TRIBALMARKET"] = function()
+SlashCmdList["TRIBALMARKET"] = function(arg)
+  if type(arg) == "string" and string.lower((string.gsub(arg, "%s+", ""))) == "debug" then
+    print("Tribal Market debug: hook=" .. debug.hook .. ", calls=" .. debug.calls .. ", shown=" .. debug.shown
+      .. ", last item=" .. tostring(debug.lastItem or "none") .. ", last error=" .. tostring(debug.lastError or "none"))
+    return
+  end
   local ok, message = pcall(function()
     return TribalMarket_Format.Status(TribalMarket_Data, now(), playerFaction())
   end)
