@@ -74,10 +74,12 @@ entry can be corrected without another paste. It is the escape hatch if the in-g
 - New tables: `recipe` (id, profession id, profession name, name, crafted item id, crafted quantity) and
   `recipe_reagent` (recipe id, item id, quantity). Crafted quantity: the single value Blizzard gives, or the mean of
   min and max when it gives a range.
-- New column `item.vendor_price` (copper, nullable), from the item endpoint's `purchase_price`, stored when a name
-  is fetched, from whichever namespace answered. Items already named get it backfilled in the same bounded batches;
-  this needs its own selection (named items whose vendor price was never fetched), since today's selection only finds
-  items without a name. "Never fetched" and "has no vendor price" must be distinguishable so the backfill ends.
+- New column `item.vendor_price` (copper, nullable), from the item endpoint's `purchase_price`, stored whenever an
+  item is fetched. **Correction after checking the API (2026-12-22):** Blizzard returns a `purchase_price` for every
+  item, including ones no vendor sells (Earthroot: 80c), and has no "sold by a vendor" flag. So the vendor price is
+  only *used* for a short curated list of vendor-sold crafting ingredients (vials, threads, dyes, flux, coal, spices,
+  and the like; ids and names verified against the API), kept as a constant in `packages/core`. Listed items of
+  that list get their vendor price backfilled once.
 - A recipe sync in the collector: walks profession index → tiers → recipes and upserts both tables. Recipes change
   only with game patches, so a full pass is started when the tables are empty and otherwise at most once every 7
   days. It is separate from the price write and its failure never fails the hourly collection (same rule as the name
@@ -92,10 +94,11 @@ entry can be corrected without another paste. It is the escape hatch if the in-g
 
 For one craft:
 
-- **Ingredient unit price**: the item's current market price (`latest_market`, the mean of the cheapest 15% of
-  units, which is what buying a batch actually costs) if it is currently listed; else its vendor price if positive;
-  else unknown. "Currently listed" is the item page's rule (`isCurrentlyListed`) with the same house anchor for
-  every item in the response.
+- **Ingredient unit price**: for an item on the vendor list, its vendor price (or its market price when it is
+  currently listed for less); for any other item, its current market price (`latest_market`, the mean of the
+  cheapest 15% of units, which is what buying a batch actually costs) if it is currently listed; else unknown.
+  "Currently listed" is the item page's rule (`isCurrentlyListed`) with the same house anchor for every item in the
+  response.
 - **Cost** = Σ quantity × unit price. Unknown if any ingredient is unknown.
 - **Sale value** = floor(product lowest buyout (`latest_low`) × crafted quantity × 0.95). The lowest buyout is used
   because a new listing has to match or undercut it to sell; it keeps the profit on the cautious side. The 5% is the
