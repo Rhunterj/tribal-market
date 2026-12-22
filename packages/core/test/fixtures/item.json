@@ -1,0 +1,119 @@
+{
+ "_links": {
+  "self": {
+   "href": "https://eu.api.blizzard.com/data/wow/item/213544?namespace=static-1.60.1_70399-forever-eu"
+  }
+ },
+ "id": 213544,
+ "name": "Scroll: TOPAZ YORAK",
+ "quality": {
+  "type": "COMMON",
+  "name": "Common"
+ },
+ "level": 30,
+ "required_level": 1,
+ "media": {
+  "key": {
+   "href": "https://eu.api.blizzard.com/data/wow/media/item/213544?namespace=static-1.60.1_70399-forever-eu"
+  },
+  "id": 213544
+ },
+ "item_class": {
+  "key": {
+   "href": "https://eu.api.blizzard.com/data/wow/item-class/0?namespace=static-1.60.1_70399-forever-eu"
+  },
+  "name": "Consumable",
+  "id": 0
+ },
+ "item_subclass": {
+  "key": {
+   "href": "https://eu.api.blizzard.com/data/wow/item-class/0/item-subclass/4?namespace=static-1.60.1_70399-forever-eu"
+  },
+  "name": "Scrolls",
+  "id": 4
+ },
+ "inventory_type": {
+  "type": "NON_EQUIP",
+  "name": "Non-equippable"
+ },
+ "purchase_price": 1000,
+ "sell_price": 15,
+ "max_count": 0,
+ "is_equippable": false,
+ "is_stackable": false,
+ "description": "A Mage can decipher this with their Comprehension skill.",
+ "preview_item": {
+  "item": {
+   "key": {
+    "href": "https://eu.api.blizzard.com/data/wow/item/213544?namespace=static-1.60.1_70399-forever-eu"
+   },
+   "id": 213544
+  },
+  "quality": {
+   "type": "COMMON",
+   "name": "Common"
+  },
+  "name": "Scroll: TOPAZ YORAK",
+  "media": {
+   "key": {
+    "href": "https://eu.api.blizzard.com/data/wow/media/item/213544?namespace=static-1.60.1_70399-forever-eu"
+   },
+   "id": 213544
+  },
+  "item_class": {
+   "key": {
+    "href": "https://eu.api.blizzard.com/data/wow/item-class/0?namespace=static-1.60.1_70399-forever-eu"
+   },
+   "name": "Consumable",
+   "id": 0
+  },
+  "item_subclass": {
+   "key": {
+    "href": "https://eu.api.blizzard.com/data/wow/item-class/0/item-subclass/4?namespace=static-1.60.1_70399-forever-eu"
+   },
+   "name": "Scrolls",
+   "id": 4
+  },
+  "inventory_type": {
+   "type": "NON_EQUIP",
+   "name": "Non-equippable"
+  },
+  "sell_price": {
+   "value": 15,
+   "display_strings": {
+    "header": "Sell Price:",
+    "gold": "0",
+    "silver": "0",
+    "copper": "15"
+   }
+  },
+  "requirements": {
+   "playable_classes": {
+    "links": [
+     {
+      "key": {
+       "href": "https://eu.api.blizzard.com/data/wow/playable-class/8?namespace=static-1.60.1_70399-forever-eu"
+      },
+      "name": "Mage",
+      "id": 8
+     }
+    ],
+    "display_string": "Classes: Mage"
+   },
+   "skill": {
+    "profession": {
+     "key": {
+      "href": "https://eu.api.blizzard.com/data/wow/profession/3012?namespace=static-1.60.1_70399-forever-eu"
+     },
+     "name": "Comprehension",
+     "id": 3012
+    },
+    "level": 50,
+    "display_string": "Requires Comprehension (50)"
+   }
+  },
+  "description": "A Mage can decipher this with their Comprehension skill.",
+  "is_subclass_hidden": true
+ },
+ "purchase_quantity": 1
+}
