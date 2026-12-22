@@ -1,0 +1,84 @@
+-- Adds WowAH price verdict lines to item tooltips and provides /wowah.
+
+local COLOR_R, COLOR_G, COLOR_B = 0.6, 0.8, 1.0
+local NO_DATA = "WowAH: no data yet. Run the sync script."
+
+local function now()
+  if GetServerTime then return GetServerTime() end
+  return time()
+end
+
+local function itemIdFromLink(link)
+  if type(link) ~= "string" then return nil end
+  local id = string.match(link, "item:(%d+)")
+  return id and tonumber(id) or nil
+end
+
+local function itemIdFor(tooltip, tooltipData)
+  if type(tooltipData) == "table" and type(tooltipData.id) == "number" then
+    return tooltipData.id
+  end
+  if tooltip and tooltip.GetItem then
+    local _, link = tooltip:GetItem()
+    return itemIdFromLink(link)
+  end
+  return nil
+end
+
+local function addLines(tooltip, tooltipData)
+  if tooltip.WowAH_added then return end
+  if not (WowAH_Format and tooltip.AddLine) then return end
+  local id = itemIdFor(tooltip, tooltipData)
+  if not id then return end
+  local line1, line2 = WowAH_Format.Lines(WowAH_Data, id, now())
+  if not line1 then return end
+  tooltip.WowAH_added = true
+  tooltip:AddLine(line1, COLOR_R, COLOR_G, COLOR_B)
+  if line2 then
+    tooltip:AddLine(line2, COLOR_R, COLOR_G, COLOR_B)
+  end
+  if tooltip.Show then tooltip:Show() end
+end
+
+local function safeAddLines(tooltip, tooltipData)
+  if type(tooltip) ~= "table" then return end
+  pcall(addLines, tooltip, tooltipData)
+end
+
+local function resetOnClear(tooltip)
+  if tooltip and tooltip.HookScript then
+    tooltip:HookScript("OnTooltipCleared", function(self) self.WowAH_added = nil end)
+  end
+end
+
+resetOnClear(GameTooltip)
+resetOnClear(ItemRefTooltip)
+
+if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
+  -- Same mechanism Auctionator uses on this client.
+  TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, tooltipData)
+    if tooltip == GameTooltip or tooltip == ItemRefTooltip then
+      safeAddLines(tooltip, tooltipData)
+    end
+  end)
+else
+  for _, tooltip in ipairs({ GameTooltip, ItemRefTooltip }) do
+    if tooltip and tooltip.HookScript then
+      tooltip:HookScript("OnTooltipSetItem", function(self) safeAddLines(self, nil) end)
+    end
+  end
+end
+
+SLASH_WOWAH1 = "/wowah"
+SlashCmdList["WOWAH"] = function()
+  local ok, message = pcall(function()
+    local data = WowAH_Data
+    if type(data) ~= "table" or type(data.items) ~= "table" then return NO_DATA end
+    local count = 0
+    for _ in pairs(data.items) do count = count + 1 end
+    local dataTime = WowAH_Format.DataTime(data)
+    local age = dataTime and WowAH_Format.Age(now(), dataTime) or "age unknown"
+    return "WowAH: " .. count .. " items, data " .. age
+  end)
+  print(ok and message or NO_DATA)
+end

@@ -1,0 +1,166 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { lua, lauxlib, lualib, to_jsstring, to_luastring } from "fengari";
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(join(dir, "../WowAH/Format.lua"), "utf8");
+
+/** Loads Format.lua into a fresh Lua state and evaluates `chunk` (Lua statements ending in `return ...`). */
+function run(chunk: string): Array<string | number | boolean | undefined> {
+  const L = lauxlib.luaL_newstate();
+  lualib.luaL_openlibs(L);
+  const fail = () => new Error(to_jsstring(lua.lua_tostring(L, -1)));
+  if (lauxlib.luaL_dostring(L, to_luastring(source)) !== 0) throw fail();
+  const base = lua.lua_gettop(L);
+  if (lauxlib.luaL_dostring(L, to_luastring(chunk)) !== 0) throw fail();
+  const out: Array<string | number | boolean | undefined> = [];
+  for (let i = base + 1; i <= lua.lua_gettop(L); i++) {
+    const t = lua.lua_type(L, i);
+    out.push(
+      t === lua.LUA_TNIL ? undefined : t === lua.LUA_TNUMBER ? lua.lua_tonumber(L, i) : t === lua.LUA_TBOOLEAN ? Boolean(lua.lua_toboolean(L, i)) : to_jsstring(lua.lua_tostring(L, i)),
+    );
+  }
+  return out;
+}
+
+const NOW = 1798000000;
+const header = (snapshotAt: number) => `generatedAt = ${NOW}, snapshotAt = ${snapshotAt}, houseId = 113, good = 0.10, bad = -0.10, staleHours = 24`;
+const lines = (dataExpr: string, id: number) => run(`return WowAH_Format.Lines(${dataExpr}, ${id}, ${NOW})`);
+
+const fresh = (items: string) => `{ ${header(NOW - 3 * 3600)}, items = { ${items} } }`;
+
+describe("Money", () => {
+  it.each([
+    [842000, "84g 20s"],
+    [305, "3s 5c"],
+    [12, "12c"],
+    [10000, "1g"],
+    [10005, "1g"],
+    [0, "0c"],
+  ])("formats %i as %s", (copper, text) => {
+    expect(run(`return WowAH_Format.Money(${copper})`)).toEqual([text]);
+  });
+});
+
+describe("Age", () => {
+  it.each([
+    [2700, "45m old"],
+    [0, "0m old"],
+    [-500, "0m old"],
+    [3 * 3600 + 59, "3h old"],
+    [49 * 3600, "2d old"],
+  ])("%i seconds is %s", (seconds, text) => {
+    expect(run(`return WowAH_Format.Age(${NOW}, ${NOW - seconds})`)).toEqual([text]);
+  });
+});
+
+describe("BlockLabel", () => {
+  it.each([
+    [54, "Sun 18-21"],
+    [9, "Tue 03-06"],
+    [0, "Mon 00-03"],
+    [55, "Sun 21-24"],
+  ])("block %i is %s", (block, text) => {
+    expect(run(`return WowAH_Format.BlockLabel(${block})`)).toEqual([text]);
+  });
+
+  it.each(["-1", "56", "1.5", "nil", '"x"'])("returns nil for %s", (block) => {
+    expect(run(`return WowAH_Format.BlockLabel(${block})`)).toEqual([undefined]);
+  });
+});
+
+describe("Lines", () => {
+  it("shows a good item with a weekly pattern", () => {
+    expect(lines(fresh("[13468] = { m = 842000, n = 713000, b = 54, w = 9 }"), 13468)).toEqual([
+      "AH: 84g 20s  (+18% vs norm)  good time to sell",
+      "Peaks Sun 18-21, dips Tue 03-06  · data 3h old",
+    ]);
+  });
+
+  it("shows a bad item", () => {
+    expect(lines(fresh("[1] = { m = 600, n = 1000, b = 54, w = 9 }"), 1)).toEqual([
+      "AH: 6s  (-40% vs norm)  bad time to sell",
+      "Peaks Sun 18-21, dips Tue 03-06  · data 3h old",
+    ]);
+  });
+
+  it("shows a normal item without a pattern", () => {
+    expect(lines(fresh("[2589] = { m = 310, n = 300 }"), 2589)).toEqual([
+      "AH: 3s 10c  (+3% vs norm)  normal",
+      "No clear weekly pattern  · data 3h old",
+    ]);
+  });
+
+  it("treats exactly +10% and -10% as good and bad", () => {
+    expect(lines(fresh("[1] = { m = 1100, n = 1000 }, [2] = { m = 900, n = 1000 }"), 1)[0]).toBe("AH: 11s  (+10% vs norm)  good time to sell");
+    expect(lines(fresh("[1] = { m = 1100, n = 1000 }, [2] = { m = 900, n = 1000 }"), 2)[0]).toBe("AH: 9s  (-10% vs norm)  bad time to sell");
+  });
+
+  it("treats a score just inside the threshold as normal", () => {
+    expect(lines(fresh("[1] = { m = 1099, n = 1000 }"), 1)[0]).toBe("AH: 10s 99c  (+10% vs norm)  normal");
+  });
+
+  it("falls back to default thresholds and 24 stale hours", () => {
+    const data = `{ snapshotAt = ${NOW - 3600}, items = { [1] = { m = 1200, n = 1000 } } }`;
+    expect(lines(data, 1)).toEqual(["AH: 12s  (+20% vs norm)  good time to sell", "No clear weekly pattern  · data 1h old"]);
+  });
+
+  it("falls back to generatedAt when snapshotAt is missing", () => {
+    const data = `{ generatedAt = ${NOW - 7200}, items = { [1] = { m = 1000, n = 1000 } } }`;
+    expect(lines(data, 1)[1]).toBe("No clear weekly pattern  · data 2h old");
+  });
+
+  it("ignores an out-of-range pattern block", () => {
+    expect(lines(fresh("[1] = { m = 1000, n = 1000, b = 99, w = 9 }"), 1)[1]).toBe("No clear weekly pattern  · data 3h old");
+  });
+
+  it("gives only the stale line when data is older than staleHours", () => {
+    const data = `{ ${header(NOW - 49 * 3600)}, items = { [1] = { m = 1200, n = 1000 } } }`;
+    expect(lines(data, 1)).toEqual(["AH data is 2d old. Run the sync script."]);
+  });
+
+  it("is still fresh at exactly staleHours", () => {
+    const data = `{ ${header(NOW - 24 * 3600)}, items = { [1] = { m = 1000, n = 1000 } } }`;
+    expect(lines(data, 1)[0]).toBe("AH: 10s  (0% vs norm)  normal");
+  });
+
+  it("returns nil for an item that is not in the data", () => {
+    expect(lines(fresh("[1] = { m = 1000, n = 1000 }"), 2)).toEqual([undefined]);
+  });
+
+  it.each([
+    ["nil data", "nil", 1],
+    ["non-table data", "42", 1],
+    ["nil items", `{ ${header(NOW)} }`, 1],
+    ["non-table items", `{ ${header(NOW)}, items = 7 }`, 1],
+    ["no timestamps", "{ items = { [1] = { m = 1, n = 1 } } }", 1],
+  ])("returns nil for %s", (_name, data, id) => {
+    expect(lines(data, id)).toEqual([undefined]);
+  });
+
+  it.each([
+    ["n = 0", "{ m = 5, n = 0 }"],
+    ["negative n", "{ m = 5, n = -3 }"],
+    ["missing m", "{ n = 5 }"],
+    ["missing n", "{ m = 5 }"],
+    ["string m", '{ m = "5", n = 5 }'],
+    ["non-table entry", "12"],
+  ])("returns nil for an item entry with %s", (_name, entry) => {
+    expect(lines(fresh(`[1] = ${entry}`), 1)).toEqual([undefined]);
+  });
+});
+
+describe("Lua 5.1 compatibility", () => {
+  it("does not use syntax the game client's Lua lacks", () => {
+    const code = source
+      .split("\n")
+      .map((line) => line.replace(/--.*$/, ""))
+      .join("\n");
+    expect(code).not.toMatch(/\/\//);
+    expect(code).not.toMatch(/<<|>>/);
+    expect(code).not.toMatch(/\bgoto\b/);
+    expect(code).not.toMatch(/table\.unpack|\bunpack\b/);
+  });
+});

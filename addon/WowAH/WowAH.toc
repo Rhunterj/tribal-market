@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: WowAH
+## Notes: Tooltip hints on whether now is a good or bad time to sell, from auction price history.
+## Author: robbi
+## Version: 1.0
+Data.lua
+Format.lua
+Core.lua
