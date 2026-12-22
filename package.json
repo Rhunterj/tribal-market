@@ -1,0 +1,19 @@
+{
+  "name": "wowah",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "collector"
+  ],
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "probe": "tsx --env-file-if-exists=.env collector/src/probe.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
