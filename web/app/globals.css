@@ -27,6 +27,8 @@ a { color: var(--accent); }
 .page h1 { font-size: 1.4rem; margin: 0; }
 .page h2 { font-size: 1.05rem; margin: 1.75rem 0 0.5rem; padding-bottom: 0.25rem; border-bottom: 1px solid var(--line); }
 .brand { color: var(--text); text-decoration: none; font-weight: 700; letter-spacing: 0.02em; }
+.brand { display: inline-flex; align-items: center; gap: 8px; }
+.brandIcon { border-radius: 6px; display: block; }
 .muted { color: var(--muted); font-size: 0.875rem; }
 .stack > * + * { margin-top: 1.5rem; }
 .footer { margin-top: 2rem; color: var(--muted); font-size: 0.8125rem; }

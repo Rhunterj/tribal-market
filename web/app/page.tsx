@@ -18,7 +18,10 @@ export default async function Home() {
   return (
     <main className="page">
       <header>
-        <span className="brand">Tribal Market</span>
+        <span className="brand">
+          <img src="/icon.svg" alt="" width={24} height={24} className="brandIcon" />
+          Tribal Market
+        </span>
         <span className="muted">{faction()} auction house</span>
       </header>
       {banner && (

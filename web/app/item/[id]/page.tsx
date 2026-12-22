@@ -50,6 +50,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
     <main className="page">
       <header>
         <Link href="/" className="brand">
+          <img src="/icon.svg" alt="" width={24} height={24} className="brandIcon" />
           Tribal Market
         </Link>
         <span className="muted">{faction()} auction house</span>
