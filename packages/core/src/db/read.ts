@@ -175,15 +175,17 @@ export async function getItemDetail(db: Db, houseId: number, id: number, now: Da
  */
 export async function getAddonRows(db: Db, houseId: number, now: Date): Promise<{ rows: AddonRow[]; house: HouseInfo }> {
   const house = await getHouseInfo(db, houseId, now);
-  const [verdicts, rhythms] = await Promise.all([
+  const [verdicts, lowMedians, rhythms] = await Promise.all([
     withVerdicts(db, houseId, house, null),
+    db.query<{ item_id: number; median_low14: number | null }>("SELECT item_id, median_low14 FROM item_state WHERE house_id = $1", [houseId]),
     db.query<{ item_id: number; ratio_sum: number[]; n: number[] }>("SELECT item_id, ratio_sum, n FROM rhythm WHERE house_id = $1", [houseId]),
   ]);
+  const lowById = new Map(lowMedians.rows.map((r) => [r.item_id, r.median_low14]));
   const rhythmById = new Map(rhythms.rows.map((r) => [r.item_id, r]));
   const rows = verdicts.map(({ item }) => {
     const r = rhythmById.get(item.id);
     const windows = r ? rhythmWindows({ ratioSum: r.ratio_sum, n: r.n, weeksOfData: house.weeksOfData }) : null;
-    return { id: item.id, market: item.latestMarket!, median: item.median14!, best: windows?.best ?? null, worst: windows?.worst ?? null };
+    return { id: item.id, market: item.latestMarket!, median: item.median14!, nl: lowById.get(item.id) ?? null, best: windows?.best ?? null, worst: windows?.worst ?? null };
   });
   return { rows, house };
 }

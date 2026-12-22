@@ -147,6 +147,14 @@ describe("getAddonRows", () => {
     const lotus = rows.find((r) => r.id === 13468)!;
     expect(lotus).toMatchObject({ market: 1500, best: null, worst: null });
     expect(lotus.median).toBe(1000);
+    expect(lotus.nl).toBe(999); // the fixture's lowest buyout is market - 1
+    expect(rows.find((r) => r.id === 7000)!.nl).toBe(499);
+  });
+
+  it("gives a null nl for an item whose state row has no lowest-buyout median", async () => {
+    const db = await fixture();
+    await db.query("UPDATE item_state SET median_low14 = NULL WHERE item_id = 7000");
+    expect((await getAddonRows(db, HOUSE, NOW)).rows.find((r) => r.id === 7000)!.nl).toBeNull();
   });
 
   it("reports best and worst 3-hour blocks once there are enough weeks and a clear pattern", async () => {

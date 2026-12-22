@@ -149,6 +149,7 @@ export async function refreshState(db: Db, houseId: number, now: Date): Promise<
               (array_agg(q ORDER BY ts DESC))[1] AS latest_qty,
               max(ts) AS latest_at,
               round((percentile_cont(0.5) WITHIN GROUP (ORDER BY m::float8))::numeric)::int AS median14,
+              round((percentile_cont(0.5) WITHIN GROUP (ORDER BY l::float8))::numeric)::int AS median_low14,
               count(*)::int AS hours
          FROM recent GROUP BY item_id
      ), ids AS (
@@ -164,13 +165,13 @@ export async function refreshState(db: Db, houseId: number, now: Date): Promise<
                       * interval '1 hour') AT TIME ZONE 'UTC') AS ts
          FROM first_day f
      )
-     INSERT INTO item_state (item_id, house_id, latest_market, latest_low, latest_qty, latest_at, median14, days_of_data, hours_listed_14d)
-     SELECT ids.item_id, $1, agg.latest_market, agg.latest_low, agg.latest_qty, agg.latest_at, agg.median14,
+     INSERT INTO item_state (item_id, house_id, latest_market, latest_low, latest_qty, latest_at, median14, median_low14, days_of_data, hours_listed_14d)
+     SELECT ids.item_id, $1, agg.latest_market, agg.latest_low, agg.latest_qty, agg.latest_at, agg.median14, agg.median_low14,
             COALESCE(GREATEST(floor(extract(epoch FROM $2::timestamptz - first_seen.ts) / 86400), 0)::int, 0), COALESCE(agg.hours, 0)
        FROM ids LEFT JOIN agg USING (item_id) LEFT JOIN first_seen USING (item_id)
      ON CONFLICT (item_id, house_id) DO UPDATE
        SET latest_market = EXCLUDED.latest_market, latest_low = EXCLUDED.latest_low, latest_qty = EXCLUDED.latest_qty,
-           latest_at = EXCLUDED.latest_at, median14 = EXCLUDED.median14,
+           latest_at = EXCLUDED.latest_at, median14 = EXCLUDED.median14, median_low14 = EXCLUDED.median_low14,
            days_of_data = EXCLUDED.days_of_data, hours_listed_14d = EXCLUDED.hours_listed_14d`,
     [houseId, anchor.toISOString(), utcDate(anchor)],
   );

@@ -65,6 +65,8 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
      hours_listed_14d int NOT NULL DEFAULT 0,
      PRIMARY KEY (item_id, house_id)
    )`,
+  // Additive and idempotent: runs on every collector start against the live database. Median of the hourly lowest buyout (the norm Auctionator's price is compared with).
+  "ALTER TABLE item_state ADD COLUMN IF NOT EXISTS median_low14 int",
 ];
 
 export const TABLES = ["item", "item_name_miss", "snapshot_mark", "hour_log", "price_hourly", "price_daily", "rhythm", "item_state"] as const;

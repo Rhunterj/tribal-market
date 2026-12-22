@@ -32,6 +32,18 @@ describe("applySchema", () => {
     await applySchema(db);
     await applySchema(db);
   });
+
+  it("adds median_low14 to an item_state table made before the column existed, keeping its rows", async () => {
+    const db = await pgliteDb();
+    await db.query(
+      `CREATE TABLE item_state (item_id int NOT NULL, house_id int NOT NULL, latest_market int, latest_low int, latest_qty int, latest_at timestamptz,
+        median14 int, days_of_data int NOT NULL DEFAULT 0, hours_listed_14d int NOT NULL DEFAULT 0, PRIMARY KEY (item_id, house_id))`,
+    );
+    await db.query("INSERT INTO item_state (item_id, house_id, median14) VALUES (5, 1, 777)");
+    await applySchema(db);
+    await applySchema(db);
+    expect((await db.query("SELECT item_id, median14, median_low14 FROM item_state")).rows).toEqual([{ item_id: 5, median14: 777, median_low14: null }]);
+  });
 });
 
 describe("writeHour", () => {
@@ -153,6 +165,20 @@ describe("refreshState", () => {
     expect(rows[0]).toMatchObject({ item_id: 100, latest_market: 1000, latest_low: 900, latest_qty: 5, median14: 1000, hours_listed_14d: 96, days_of_data: 3 });
     expect(rows[0]!.latest_at).toEqual(at("2026-12-20T23:00:00Z"));
     expect(rows[1]).toMatchObject({ item_id: 200, hours_listed_14d: 3, median14: 50, latest_market: 50 });
+  });
+
+  it("derives the 14-day median of the hourly lowest buyout over the same window, NULL when there is none", async () => {
+    const db = await fresh();
+    const lows = [100, 300, 200, 10_000];
+    for (let h = 0; h < 4; h++) await write(db, new Date(at("2026-12-20T00:00:00Z").getTime() + h * 3600_000), [[100, pt(1000 + h, lows[h]!)]]);
+    await write(db, at("2026-12-01T00:00:00Z"), [[200, pt(500, 1)]]); // outside the 14 days ending at the last hour
+    await refreshState(db, 1, at("2026-12-01T00:30:00Z")); // item 200 has a row, with a median, before it ages out
+    await refreshState(db, 1, at("2026-12-20T03:30:00Z"));
+    const { rows } = await db.query<Record<string, unknown>>("SELECT item_id, median14, median_low14 FROM item_state ORDER BY item_id");
+    expect(rows).toEqual([
+      { item_id: 100, median14: 1002, median_low14: 250 }, // (200 + 300) / 2
+      { item_id: 200, median14: null, median_low14: null },
+    ]);
   });
 
   it("counts days of data as whole days elapsed since the item's first observed hour", async () => {
