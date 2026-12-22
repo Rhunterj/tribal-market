@@ -293,7 +293,7 @@ describe("Core.lua recipes", () => {
         function f:HighlightText() self.highlighted = true end
         for _, m in ipairs({ "SetSize", "SetPoint", "SetMovable", "EnableMouse", "RegisterForDrag", "SetFrameStrata", "Show", "Hide",
           "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetScrollChild", "SetWidth", "SetHeight", "SetBackdrop", "SetClampedToScreen",
-          "StartMoving", "StopMovingOrSizing", "SetAllPoints", "SetNormalFontObject" }) do f[m] = noop end
+          "SetMaxLetters", "StartMoving", "StopMovingOrSizing", "SetAllPoints", "SetNormalFontObject" }) do f[m] = noop end
         function f:CreateFontString() return setmetatable({}, { __index = function() return noop end }) end
         frames[#frames + 1] = f
         if kind == "EditBox" then boxes[#boxes + 1] = f end
@@ -352,11 +352,29 @@ describe("Core.lua recipes", () => {
     expect(text).toBe("TM1;Alchemy;2454,2455");
   });
 
-  it("replaces a profession's list on a new scan", () => {
+  it("keeps earlier ids when a later scan lists only a subset", () => {
     const [text] = game("", `
-      fire("TRADE_SKILL_SHOW"); rows = { { "Elixirs", "header" }, { "Z", "easy", 2332 } }; fire("TRADE_SKILL_UPDATE")
+      fire("TRADE_SKILL_SHOW"); rows = { { "Elixirs", "header" }, { "Z", "easy", 2455 } }; fire("TRADE_SKILL_UPDATE")
       slash("recipes"); return boxes[1].text`);
-    expect(text).toBe("TM1;Alchemy;2332");
+    expect(text).toBe("TM1;Alchemy;2454,2455");
+  });
+
+  it("adds new ids to the stored set", () => {
+    const [text] = game("", `
+      fire("TRADE_SKILL_SHOW"); rows = { { "Z", "easy", 2332 } }; fire("TRADE_SKILL_UPDATE")
+      slash("recipes"); return boxes[1].text`);
+    expect(text).toBe("TM1;Alchemy;2332,2454,2455");
+  });
+
+  it.each(["IsTradeSkillLinked", "IsTradeSkillGuild"])("records nothing from a window where %s is true", (fn) => {
+    const [printed] = game(`${fn} = function() return true end`, `fire("TRADE_SKILL_SHOW"); slash("recipes"); return lastPrinted()`);
+    expect(printed).toBe("Tribal Market: open a profession window first, then type /tm recipes again.");
+  });
+
+  it("records when the linked and guild checks say no or do not exist", () => {
+    const [a] = game("IsTradeSkillLinked = function() return false end; IsTradeSkillGuild = function() return nil end",
+      `fire("TRADE_SKILL_SHOW"); slash("recipes"); return lastPrinted()`);
+    expect(a).toBe("Tribal Market: 2 recipes in 1 professions.");
   });
 
   it("accumulates professions in alphabetical order", () => {

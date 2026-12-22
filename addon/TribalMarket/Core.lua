@@ -96,11 +96,14 @@ local function knownForCharacter()
   return professions, ids, count
 end
 
--- Reads the open profession window (classic trade skill API; every call guarded) and replaces that profession's set.
+-- Reads the open profession window (classic trade skill API; every call guarded) and merges what it lists into that profession's set.
 local function scanTradeSkill()
   if not (GetTradeSkillLine and GetNumTradeSkills and GetTradeSkillInfo and GetTradeSkillItemLink) then return end
   local name = GetTradeSkillLine()
   if type(name) ~= "string" or name == "" or name == "UNKNOWN" then return end
+  -- Someone else's (linked or guild) profession window is not this character's recipes.
+  if IsTradeSkillLinked and IsTradeSkillLinked() then return end
+  if IsTradeSkillGuild and IsTradeSkillGuild() then return end
   local set, found = {}, false
   for i = 1, GetNumTradeSkills() or 0 do
     local _, kind = GetTradeSkillInfo(i)
@@ -116,7 +119,10 @@ local function scanTradeSkill()
   if type(TribalMarket_Known) ~= "table" then TribalMarket_Known = {} end
   local key = characterKey()
   if type(TribalMarket_Known[key]) ~= "table" then TribalMarket_Known[key] = {} end
-  TribalMarket_Known[key][name] = set
+  -- Merge, never replace: the window may list only a subset (collapsed headers, search, "have materials").
+  local stored = TribalMarket_Known[key][name]
+  if type(stored) ~= "table" then stored = {}; TribalMarket_Known[key][name] = stored end
+  for id in pairs(set) do stored[id] = true end
 end
 
 if CreateFrame then
@@ -228,6 +234,7 @@ local function showRecipeWindow(code)
     local box = CreateFrame("EditBox", nil, frame)
     box:SetMultiLine(true)
     box:SetAutoFocus(false)
+    if box.SetMaxLetters then box:SetMaxLetters(0) end
     box:SetFontObject(ChatFontNormal or GameFontHighlight)
     box:SetSize(480, 80)
     box:SetPoint("TOPLEFT", 20, -40)

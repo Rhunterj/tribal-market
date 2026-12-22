@@ -169,7 +169,7 @@ function TribalMarket_Format.Lines(data, itemId, nowSeconds, playerFaction, scan
 end
 
 -- The import code for the website's Crafts page: "TM1;<profession>;<id>,<id>,…" groups joined by "|".
--- professions is { [name] = { [recipeId] = true, … }, … }. Names lose ";" and "|"; ids that are not positive integers
+-- professions is { [name] = { [itemId] = true, … }, … }. Names lose ";" and "|"; ids that are not positive integers
 -- are ignored. Professions are sorted by name and ids ascending. Returns nil when there is no profession to write.
 function TribalMarket_Format.RecipeCode(professions)
   if type(professions) ~= "table" then return nil end
@@ -180,15 +180,16 @@ function TribalMarket_Format.RecipeCode(professions)
   table.sort(names)
   local groups = {}
   for _, name in ipairs(names) do
+    local clean = string.gsub(name, "[;|]", "")
     local ids = {}
-    if type(professions[name]) == "table" then
+    if clean ~= "" and type(professions[name]) == "table" then
       for id in pairs(professions[name]) do
         if type(id) == "number" and id > 0 and id == math.floor(id) and id < math.huge then ids[#ids + 1] = id end
       end
     end
     table.sort(ids)
     for i = 1, #ids do ids[i] = string.format("%d", ids[i]) end
-    groups[#groups + 1] = "TM1;" .. string.gsub(name, "[;|]", "") .. ";" .. table.concat(ids, ",")
+    if clean ~= "" then groups[#groups + 1] = "TM1;" .. clean .. ";" .. table.concat(ids, ",") end
   end
   if #groups == 0 then return nil end
   return table.concat(groups, "|")

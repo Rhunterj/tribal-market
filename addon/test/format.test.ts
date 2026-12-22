@@ -290,6 +290,11 @@ describe("RecipeCode", () => {
     expect(code('{ ["Al;ch|emy"] = { [1] = true } }')).toBe("TM1;Alchemy;1");
   });
 
+  it("skips a profession whose name is empty after stripping, and returns nil when only those remain", () => {
+    expect(code('{ [";|"] = { [1] = true }, ["|;"] = { [2] = true }, B = { [3] = true } }')).toBe("TM1;B;3");
+    expect(code('{ ["|;"] = { [2] = true } }')).toBeUndefined();
+  });
+
   it("ignores keys that are not positive integers", () => {
     expect(code('{ A = { [0] = true, [-1] = true, [1.5] = true, x = true, [7] = true } }')).toBe("TM1;A;7");
   });
