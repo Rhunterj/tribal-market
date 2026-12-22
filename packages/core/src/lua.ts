@@ -1,6 +1,6 @@
 import { CONFIG } from "./config.js";
 
-type AddonRow = { id: number; market: number; median: number; best: number | null; worst: number | null };
+import type { AddonRow } from "./types.js";
 
 const int = (n: number) => String(Math.round(n));
 

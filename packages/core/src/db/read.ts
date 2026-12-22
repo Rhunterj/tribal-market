@@ -1,4 +1,5 @@
 import { CONFIG } from "../config.js";
+import type { AddonRow } from "../types.js";
 import { nowVerdict, rhythmWindows } from "../verdict.js";
 import type { Db } from "./db.js";
 
@@ -24,7 +25,6 @@ export type ItemDetail = {
   daily: DailyPoint[];
   rhythm: { ratioSum: number[]; n: number[] } | null;
 };
-export type AddonRow = { id: number; market: number; median: number; best: number | null; worst: number | null };
 
 const HOUR_MS = 3600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -97,11 +97,8 @@ export async function getItemStates(db: Db, houseId: number, ids: number[]): Pro
 }
 
 /** Items whose "now" verdict is not "insufficient", with that verdict's percentage against the 14-day norm. */
-async function withVerdicts(db: Db, houseId: number, now: Date): Promise<{ item: ItemSummary; pct: number }[]> {
-  const [house, { rows }] = await Promise.all([
-    getHouseInfo(db, houseId, now),
-    db.query<SummaryRow>(`${TRACKED} AND s.latest_market IS NOT NULL AND s.median14 IS NOT NULL`, [houseId]),
-  ]);
+async function withVerdicts(db: Db, houseId: number, house: HouseInfo): Promise<{ item: ItemSummary; pct: number }[]> {
+  const { rows } = await db.query<SummaryRow>(`${TRACKED} AND s.latest_market IS NOT NULL AND s.median14 IS NOT NULL`, [houseId]);
   const out: { item: ItemSummary; pct: number }[] = [];
   for (const row of rows) {
     const item = toSummary(row);
@@ -113,7 +110,7 @@ async function withVerdicts(db: Db, houseId: number, now: Date): Promise<{ item:
 
 /** Largest absolute percentage against the norm first; items with insufficient data are left out. */
 export async function getMovers(db: Db, houseId: number, limit: number, now: Date = new Date()): Promise<ItemSummary[]> {
-  const all = await withVerdicts(db, houseId, now);
+  const all = await withVerdicts(db, houseId, await getHouseInfo(db, houseId, now));
   all.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct) || a.item.id - b.item.id);
   return all.slice(0, limit).map((x) => x.item);
 }
@@ -162,17 +159,18 @@ export async function getItemDetail(db: Db, houseId: number, id: number, now: Da
   };
 }
 
-/** One row per item with enough data for a verdict; best/worst are 3-hour block indexes (null without a clear weekly pattern). */
-export async function getAddonRows(db: Db, houseId: number, now: Date): Promise<AddonRow[]> {
-  const [verdicts, house, rhythms] = await Promise.all([
-    withVerdicts(db, houseId, now),
-    getHouseInfo(db, houseId, now),
+/** One row per item with enough data for a verdict, plus the house info they were judged against; best/worst are 3-hour block indexes (null without a clear weekly pattern). */
+export async function getAddonRows(db: Db, houseId: number, now: Date): Promise<{ rows: AddonRow[]; house: HouseInfo }> {
+  const house = await getHouseInfo(db, houseId, now);
+  const [verdicts, rhythms] = await Promise.all([
+    withVerdicts(db, houseId, house),
     db.query<{ item_id: number; ratio_sum: number[]; n: number[] }>("SELECT item_id, ratio_sum, n FROM rhythm WHERE house_id = $1", [houseId]),
   ]);
   const rhythmById = new Map(rhythms.rows.map((r) => [r.item_id, r]));
-  return verdicts.map(({ item }) => {
+  const rows = verdicts.map(({ item }) => {
     const r = rhythmById.get(item.id);
     const windows = r ? rhythmWindows({ ratioSum: r.ratio_sum, n: r.n, weeksOfData: house.weeksOfData }) : null;
     return { id: item.id, market: item.latestMarket!, median: item.median14!, best: windows?.best ?? null, worst: windows?.worst ?? null };
   });
+  return { rows, house };
 }

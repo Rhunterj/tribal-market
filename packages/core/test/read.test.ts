@@ -132,11 +132,26 @@ describe("getItemDetail", () => {
 describe("getAddonRows", () => {
   it("omits items with too little data and uses latest market and 14-day median", async () => {
     const db = await fixture();
-    const rows = await getAddonRows(db, HOUSE, NOW);
+    const { rows, house } = await getAddonRows(db, HOUSE, NOW);
+    expect(house.hoursObserved14d).toBe(6 * 24 + 13);
     expect(rows.map((r) => r.id).sort((a, b) => a - b)).toEqual([100, 7000, 13463, 13468]);
     const lotus = rows.find((r) => r.id === 13468)!;
     expect(lotus).toMatchObject({ market: 1500, best: null, worst: null });
     expect(lotus.median).toBe(1000);
+  });
+
+  it("reports best and worst 3-hour blocks once there are enough weeks and a clear pattern", async () => {
+    const db = await fixture();
+    await db.query("INSERT INTO hour_log (house_id, hour) VALUES ($1, $2::timestamptz)", [HOUSE, "2026-11-23T00:00:00Z"]); // 4 weeks before NOW
+    const ratio = (slot: number) => (Math.floor(slot / 3) === 54 ? 1.2 : Math.floor(slot / 3) === 9 ? 0.9 : 1.0);
+    await db.query("INSERT INTO rhythm (item_id, house_id, ratio_sum, n) VALUES (13468, $1, $2::real[], $3::smallint[])", [
+      HOUSE,
+      Array.from({ length: 168 }, (_, slot) => 4 * ratio(slot)),
+      Array.from({ length: 168 }, () => 4),
+    ]);
+    const { rows } = await getAddonRows(db, HOUSE, NOW);
+    expect(rows.find((r) => r.id === 13468)).toMatchObject({ best: 54, worst: 9 });
+    expect(rows.find((r) => r.id === 13463)).toMatchObject({ best: null, worst: null });
   });
 });
 
