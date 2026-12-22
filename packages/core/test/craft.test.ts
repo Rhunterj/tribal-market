@@ -103,7 +103,7 @@ describe("priceCraft", () => {
     const c = priceCraft(input({ timings }));
     expect(c.sell).toEqual({ block: 54 });
     expect(c.buy).toEqual({ block: 9 });
-    expect(c.ingredients.map((i) => i.buy)).toEqual([{ block: 9 }, { block: 20 }, { missing: "pattern" }]);
+    expect(c.ingredients.map((i) => i.buy)).toEqual([{ block: 9 }, { block: 20 }, { missing: "vendor" }]);
   });
 
   it("breaks a tie for the costliest ingredient by recipe order", () => {
@@ -129,9 +129,30 @@ describe("priceCraft", () => {
     expect(none.buy).toEqual(missing);
   });
 
-  it("has no buy timing when no ingredient is bought at auction", () => {
+  it("has a vendor buy timing when every ingredient is bought from the vendor, or there are none", () => {
     const c = priceCraft(input({ recipe: { reagents: [{ itemId: 3371, quantity: 2 }] } }));
-    expect(c.buy).toEqual({ missing: "pattern" });
+    expect(c.buy).toEqual({ missing: "vendor" });
+    expect(c.ingredients[0]!.buy).toEqual({ missing: "vendor" });
     expect(c.cost).toBe(40);
+    expect(priceCraft(input({ recipe: { reagents: [] } })).buy).toEqual({ missing: "vendor" });
+  });
+
+  it("keeps an unlisted non-vendor ingredient's own timing, and uses the first non-vendor one when none is priced", () => {
+    const timings = new Map<number, { best: Timing; worst: Timing }>([[765, { best: missing, worst: { block: 20 } }]]);
+    const c = priceCraft(input({ items: [product, earthroot, { ...silverleaf, latestAt: null }, vial], timings, recipe: { reagents: [{ itemId: 765, quantity: 1 }, { itemId: 3371, quantity: 1 }] } }));
+    expect(c.ingredients.map((i) => [i.source, i.buy])).toEqual([[null, { block: 20 }], ["vendor", { missing: "vendor" }]]);
+    expect(c.buy).toEqual({ block: 20 });
+  });
+
+  it("decides the timing source as if the house were not stale", () => {
+    const timings = new Map<number, { best: Timing; worst: Timing }>([[2449, { best: missing, worst: { block: 9 } }]]);
+    const c = priceCraft(input({ stale: true, timings }));
+    expect(c.ingredients.map((i) => i.unitPrice)).toEqual([null, null, null]);
+    expect(c.ingredients.map((i) => i.buy)).toEqual([{ block: 9 }, missing, { missing: "vendor" }]);
+    expect(c.buy).toEqual({ block: 9 });
+  });
+
+  it("counts a listed market price only when above 0", () => {
+    expect(ingredientPrice({ ...earthroot, latestMarket: 0 }, true)).toBeNull();
   });
 });

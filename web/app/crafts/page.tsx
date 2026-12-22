@@ -3,6 +3,7 @@ import { getHouseInfo, listProfessions } from "@tribal-market/core/db";
 import Crafts from "@/components/Crafts";
 import SiteNav from "@/components/SiteNav";
 import { db, faction, houseId } from "@/lib/db";
+import { isMissingTable } from "@/lib/pg-errors";
 import { staleBanner } from "@/lib/text";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +11,11 @@ export const dynamic = "force-dynamic";
 export default async function CraftsPage() {
   const now = new Date();
   const house = await getHouseInfo(db(), houseId(), now);
-  const professions = await listProfessions(db());
+  // The site can deploy before the collector has created the recipe tables.
+  const professions = await listProfessions(db()).catch((err: unknown) => {
+    if (isMissingTable(err)) return [];
+    throw err;
+  });
   const banner = staleBanner(house.dataHour, now);
 
   return (

@@ -73,8 +73,8 @@ describe("getCrafts", () => {
     const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
     for (const c of crafts) {
       expect(c.sell).toEqual({ missing: "history" });
-      expect(c.buy).toEqual(c.name === "Profitable" ? { missing: "history" } : { missing: "pattern" }); // "Unpriceable" has no auction-sourced ingredient
-      for (const i of c.ingredients.filter((x) => x.source === "auction")) expect(i.buy).toEqual({ missing: "history" });
+      expect(c.buy).toEqual({ missing: "history" });
+      for (const i of c.ingredients) expect(i.buy).toEqual(i.source === "vendor" ? { missing: "vendor" } : { missing: "history" });
     }
   });
 
@@ -93,8 +93,16 @@ describe("getCrafts", () => {
     const good = crafts[0]!;
     expect(good.sell).toEqual({ block: 54 });
     expect(good.buy).toEqual({ block: 9 });
-    expect(good.ingredients.map((i) => i.buy)).toEqual([{ block: 9 }, { missing: "pattern" }]);
+    expect(good.ingredients.map((i) => i.buy)).toEqual([{ block: 9 }, { missing: "vendor" }]);
     expect(crafts[1]!.ingredients[0]!.buy).toEqual({ missing: "pattern" }); // Mystery has no rhythm row, enough weeks
+  });
+
+  it("a stale house still reports timings: history when thin, the block when there is enough", async () => {
+    const thin = await fixture(2);
+    const later = new Date(NOW.getTime() + 48 * HOUR);
+    const t = await getCrafts(thin, HOUSE, [171], later);
+    expect(t.crafts[0]!.reason).toEqual({ kind: "stale" });
+    expect(t.crafts[0]!.buy).toEqual({ missing: "history" });
   });
 
   it("runs at most four queries however many recipes there are, and returns what an unwrapped db returns", async () => {

@@ -143,7 +143,7 @@ export default function Crafts({ professions }: { professions: Profession[] }) {
             <section key={profession.id}>
               <h2>{profession.name}</h2>
               {rows.length === 0 ? (
-                <p className="muted">{loading ? "" : onlyKnown ? "You do not know any of these recipes yet." : "No recipes yet."}</p>
+                loading ? null : <p className="muted">{onlyKnown ? "You do not know any of these recipes yet." : "No recipes yet."}</p>
               ) : (
                 <div className={styles.scroll} role="region" aria-label={`${profession.name} recipes`} tabIndex={0}>
                   <table className={styles.table}>
@@ -160,7 +160,7 @@ export default function Crafts({ professions }: { professions: Profession[] }) {
                     </thead>
                     <tbody>
                       {rows.map((c) => (
-                        <RecipeRows key={c.recipeId} craft={c} known={knownIds.has(c.productId)} expanded={open.has(c.recipeId)} onExpand={() => toggleOpen(c.recipeId)} onKnown={(on) => setProductKnown(c.productId, on)} />
+                        <RecipeRows key={c.recipeId} craft={c} known={knownIds.has(c.productId)} dim={knownIds.size > 0} expanded={open.has(c.recipeId)} onExpand={() => toggleOpen(c.recipeId)} onKnown={(on) => setProductKnown(c.productId, on)} />
                       ))}
                     </tbody>
                   </table>
@@ -173,24 +173,26 @@ export default function Crafts({ professions }: { professions: Profession[] }) {
   );
 }
 
-function RecipeRows({ craft: c, known, expanded, onExpand, onKnown }: { craft: Craft; known: boolean; expanded: boolean; onExpand: () => void; onKnown: (on: boolean) => void }) {
+function RecipeRows({ craft: c, known, dim, expanded, onExpand, onKnown }: { craft: Craft; known: boolean; dim: boolean; expanded: boolean; onExpand: () => void; onKnown: (on: boolean) => void }) {
   const loss = c.profit !== null && c.profit < 0;
-  const name = c.productName ?? c.name;
+  const name = c.name;
   const detailId = `recipe-${c.recipeId}-ingredients`;
   return (
     <>
-      <tr className={known ? undefined : styles.unknown}>
-        <td className={styles.recipe}>
-          <button type="button" className={styles.expander} aria-expanded={expanded} aria-controls={expanded ? detailId : undefined} aria-label={`Ingredients for ${name}`} onClick={onExpand}>
-            {expanded ? "−" : "+"}
-          </button>
-          <Link href={`/item/${c.productId}`} className={styles.name} style={{ color: qualityColor(c.productQuality) }}>
-            {name}
-            {c.craftedQuantity > 1 ? ` ×${c.craftedQuantity}` : ""}
-          </Link>
-          <button type="button" className={styles.known} aria-pressed={known} onClick={() => onKnown(!known)}>
-            {known ? "Known" : "Mark as known"}
-          </button>
+      <tr className={dim && !known ? styles.unknown : undefined}>
+        <td>
+          <div className={styles.recipe}>
+            <button type="button" className={styles.expander} aria-expanded={expanded} aria-controls={expanded ? detailId : undefined} aria-label={`Ingredients for ${name}`} onClick={onExpand}>
+              {expanded ? "−" : "+"}
+            </button>
+            <Link href={`/item/${c.productId}`} className={styles.name} style={{ color: qualityColor(c.productQuality) }}>
+              {name}
+              {c.craftedQuantity > 1 ? ` ×${c.craftedQuantity}` : ""}
+            </Link>
+            <button type="button" className={styles.known} aria-pressed={known} onClick={() => onKnown(!known)}>
+              {known ? "Known" : "Mark as known"}
+            </button>
+          </div>
         </td>
         {c.reason ? (
           <td colSpan={4} className={styles.reason}>
@@ -208,7 +210,7 @@ function RecipeRows({ craft: c, known, expanded, onExpand, onKnown }: { craft: C
         <td>{timingText(c.sell)}</td>
       </tr>
       {expanded && (
-        <tr id={detailId} className={known ? undefined : styles.unknown}>
+        <tr id={detailId} className={dim && !known ? styles.unknown : undefined}>
           <td colSpan={7} className={styles.detail}>
             <ul className={styles.ingredients}>
               {c.ingredients.map((i) => (

@@ -4,7 +4,7 @@ import { VENDOR_ITEM_IDS } from "./vendor.js";
 
 export type PriceSource = "auction" | "vendor";
 export type CraftItemState = { id: number; name: string | null; quality: number | null; latestMarket: number | null; latestLow: number | null; latestAt: Date | null; vendorPrice: number | null };
-export type Timing = { block: number } | { missing: "history" | "pattern" };
+export type Timing = { block: number } | { missing: "history" | "pattern" | "vendor" };
 export type CraftIngredient = { itemId: number; name: string | null; quality: number | null; quantity: number; unitPrice: number | null; source: PriceSource | null; buy: Timing };
 export type CraftReason = { kind: "stale" } | { kind: "product-unlisted" } | { kind: "no-price"; itemId: number; name: string | null };
 export type Craft = {
@@ -26,11 +26,11 @@ export type Craft = {
 };
 
 const HISTORY: Timing = { missing: "history" };
-const PATTERN: Timing = { missing: "pattern" };
+const VENDOR: Timing = { missing: "vendor" };
 
 /** Unit price of one ingredient: vendor list item → min(vendor price, market if listed); otherwise market if listed; otherwise null. */
 export function ingredientPrice(item: CraftItemState, listed: boolean): { unitPrice: number; source: PriceSource } | null {
-  const market = listed && item.latestMarket !== null ? item.latestMarket : null;
+  const market = listed && item.latestMarket !== null && item.latestMarket > 0 ? item.latestMarket : null;
   const vendor = VENDOR_ITEM_IDS.has(item.id) && item.vendorPrice !== null && Number.isInteger(item.vendorPrice) && item.vendorPrice > 0 ? item.vendorPrice : null;
   if (vendor !== null && (market === null || vendor <= market)) return { unitPrice: vendor, source: "vendor" };
   if (market !== null) return { unitPrice: market, source: "auction" };
@@ -47,35 +47,36 @@ export function priceCraft(input: {
   const { recipe, items, timings, listedAnchor, stale } = input;
   const itemOf = (id: number): CraftItemState => items.get(id) ?? { id, name: null, quality: null, latestMarket: null, latestLow: null, latestAt: null, vendorPrice: null };
 
-  const ingredients: CraftIngredient[] = recipe.reagents.map((r) => {
+  // The price source is decided as if the house were fresh: it picks the timing, then a stale house nulls the prices.
+  const decided = recipe.reagents.map((r) => {
     const item = itemOf(r.itemId);
-    const price = stale ? null : ingredientPrice(item, isCurrentlyListed(item.latestAt, listedAnchor));
-    const source = price?.source ?? null;
-    return {
-      itemId: r.itemId,
-      name: item.name,
-      quality: item.quality,
-      quantity: r.quantity,
-      unitPrice: price?.unitPrice ?? null,
-      source,
-      buy: source === "vendor" ? PATTERN : (timings.get(r.itemId)?.worst ?? HISTORY),
-    };
+    return { r, item, price: ingredientPrice(item, isCurrentlyListed(item.latestAt, listedAnchor)) };
   });
+  const ingredients: CraftIngredient[] = decided.map(({ r, item, price }) => ({
+    itemId: r.itemId,
+    name: item.name,
+    quality: item.quality,
+    quantity: r.quantity,
+    unitPrice: stale ? null : (price?.unitPrice ?? null),
+    source: stale ? null : (price?.source ?? null),
+    buy: price?.source === "vendor" ? VENDOR : (timings.get(r.itemId)?.worst ?? HISTORY),
+  }));
 
   const product = itemOf(recipe.craftedItemId);
   const productListed = isCurrentlyListed(product.latestAt, listedAnchor) && product.latestLow !== null && product.latestLow > 0;
   const sell = timings.get(recipe.craftedItemId)?.best ?? HISTORY;
 
-  let buy: Timing = PATTERN;
+  let buy: Timing | null = null;
   let costliest = -1;
-  for (const i of ingredients) {
-    if (i.source !== "auction") continue;
-    const spend = i.quantity * i.unitPrice!;
+  decided.forEach((d, k) => {
+    if (d.price?.source !== "auction") return;
+    const spend = d.r.quantity * d.price.unitPrice;
     if (spend > costliest) {
       costliest = spend;
-      buy = i.buy;
+      buy = ingredients[k]!.buy;
     }
-  }
+  });
+  buy ??= ingredients.find((_, k) => decided[k]!.price?.source !== "vendor")?.buy ?? VENDOR;
 
   const unpriced = ingredients.find((i) => i.unitPrice === null);
   const cost = stale || unpriced ? null : ingredients.reduce((sum, i) => sum + i.quantity * i.unitPrice!, 0);
@@ -106,6 +107,6 @@ export function priceCraft(input: {
     marginPct,
     reason,
     sell,
-    buy,
+    buy: buy as Timing,
   };
 }

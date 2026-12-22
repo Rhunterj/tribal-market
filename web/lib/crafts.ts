@@ -9,7 +9,7 @@ const hh = (h: number) => String(h).padStart(2, "0");
 
 /** "Sun 18-21" for a time block, or why there is none. */
 export function timingText(t: Timing): string {
-  if ("missing" in t) return t.missing === "history" ? "Not enough history" : "No clear pattern";
+  if ("missing" in t) return t.missing === "history" ? "Not enough history" : t.missing === "vendor" ? "—" : "No clear pattern";
   const { day, startHour, endHour } = blockLabel(t.block);
   return `${day} ${hh(startHour)}-${hh(endHour)}`;
 }
