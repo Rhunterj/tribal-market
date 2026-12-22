@@ -1,0 +1,199 @@
+import { CONFIG } from "../config.js";
+import { slotOf } from "../slots.js";
+import type { ItemPoint } from "../types.js";
+import type { Db } from "./db.js";
+import { TABLES } from "./schema.js";
+
+export type Kind = "items" | "commodities";
+
+const MIN_RETENTION_DAYS = 14;
+const utcDate = (d: Date) => d.toISOString().slice(0, 10);
+
+export async function getSnapshotMark(db: Db, houseId: number, kind: Kind): Promise<Date | null> {
+  const { rows } = await db.query<{ last_modified: Date }>(
+    "SELECT last_modified FROM snapshot_mark WHERE house_id = $1 AND kind = $2",
+    [houseId, kind],
+  );
+  return rows[0]?.last_modified ?? null;
+}
+
+/**
+ * Stores one hour of prices. Idempotent: a slot is only filled where it is NULL, and only newly filled
+ * items feed rhythm and the daily row. Constant number of statements regardless of item count.
+ */
+export async function writeHour(
+  db: Db,
+  a: { houseId: number; kind: Kind; hour: Date; lastModified: Date; points: Map<number, ItemPoint> },
+): Promise<{ newSlots: number }> {
+  const ids: number[] = [];
+  const markets: number[] = [];
+  const lows: number[] = [];
+  const qtys: number[] = [];
+  for (const [id, p] of a.points) {
+    ids.push(id);
+    markets.push(p.market);
+    lows.push(p.low);
+    qtys.push(p.quantity);
+  }
+  const day = utcDate(a.hour);
+  const idx = a.hour.getUTCHours() + 1; // Postgres arrays are 1-based
+  const slot = slotOf(a.hour) + 1;
+  const hourIso = a.hour.toISOString();
+
+  return db.tx(async (tx) => {
+    let newSlots = 0;
+    if (ids.length > 0) {
+      await tx.query(
+        `INSERT INTO price_hourly (item_id, house_id, day, market, low, qty)
+         SELECT id, $2, $3::date, array_fill(NULL::int, ARRAY[24]), array_fill(NULL::int, ARRAY[24]), array_fill(NULL::int, ARRAY[24])
+         FROM unnest($1::int[]) AS id
+         ON CONFLICT DO NOTHING`,
+        [ids, a.houseId, day],
+      );
+      const filled = await tx.query<{ item_id: number }>(
+        `UPDATE price_hourly p
+            SET market[$7::int] = v.market, low[$7::int] = v.low, qty[$7::int] = v.qty
+           FROM unnest($1::int[], $2::int[], $3::int[], $4::int[]) AS v(id, market, low, qty)
+          WHERE p.item_id = v.id AND p.house_id = $5 AND p.day = $6::date AND p.market[$7::int] IS NULL
+      RETURNING p.item_id`,
+        [ids, markets, lows, qtys, a.houseId, day, idx],
+      );
+      const filledIds = filled.rows.map((r) => r.item_id);
+      newSlots = filledIds.length;
+
+      if (newSlots > 0) {
+        const filledSet = new Set(filledIds);
+        const rIds: number[] = [];
+        const rMarkets: number[] = [];
+        ids.forEach((id, i) => {
+          if (filledSet.has(id)) {
+            rIds.push(id);
+            rMarkets.push(markets[i]!);
+          }
+        });
+        // Rhythm: only items with a usable norm and enough history.
+        const eligible = `SELECT v.id AS item_id, v.market::real / s.median14 AS ratio
+                            FROM unnest($1::int[], $2::int[]) AS v(id, market)
+                            JOIN item_state s ON s.item_id = v.id AND s.house_id = $3
+                           WHERE s.median14 > 0 AND s.days_of_data >= $4`;
+        const rhythmArgs = [rIds, rMarkets, a.houseId, CONFIG.minDays];
+        await tx.query(
+          `INSERT INTO rhythm (item_id, house_id, ratio_sum, n)
+           SELECT e.item_id, $3, array_fill(0::real, ARRAY[168]), array_fill(0::smallint, ARRAY[168])
+             FROM (${eligible}) e
+           ON CONFLICT DO NOTHING`,
+          rhythmArgs,
+        );
+        await tx.query(
+          `UPDATE rhythm r
+              SET ratio_sum[$5::int] = r.ratio_sum[$5::int] + e.ratio, n[$5::int] = r.n[$5::int] + 1
+             FROM (${eligible}) e
+            WHERE r.item_id = e.item_id AND r.house_id = $3`,
+          [...rhythmArgs, slot],
+        );
+        // Daily row for the touched items, recomputed from the hourly arrays.
+        await tx.query(
+          `INSERT INTO price_daily (item_id, house_id, day, low, typical, high, avg_qty, samples)
+           SELECT p.item_id, p.house_id, p.day, s.low, s.typical, s.high, s.avg_qty, s.samples
+             FROM price_hourly p
+            CROSS JOIN LATERAL (
+              SELECT min(m) AS low,
+                     round((percentile_cont(0.5) WITHIN GROUP (ORDER BY m::float8))::numeric)::int AS typical,
+                     max(m) AS high,
+                     (SELECT round(avg(q))::int FROM unnest(p.qty) AS q) AS avg_qty,
+                     count(m)::smallint AS samples
+                FROM unnest(p.market) AS m) s
+            WHERE p.house_id = $1 AND p.day = $2::date AND p.item_id = ANY($3::int[]) AND s.samples > 0
+           ON CONFLICT (item_id, house_id, day) DO UPDATE
+             SET low = EXCLUDED.low, typical = EXCLUDED.typical, high = EXCLUDED.high,
+                 avg_qty = EXCLUDED.avg_qty, samples = EXCLUDED.samples`,
+          [a.houseId, day, filledIds],
+        );
+      }
+    }
+    await tx.query("INSERT INTO hour_log (house_id, hour) VALUES ($1, $2::timestamptz) ON CONFLICT DO NOTHING", [a.houseId, hourIso]);
+    await tx.query(
+      `INSERT INTO snapshot_mark (house_id, kind, last_modified) VALUES ($1, $2, $3::timestamptz)
+       ON CONFLICT (house_id, kind) DO UPDATE SET last_modified = EXCLUDED.last_modified`,
+      [a.houseId, a.kind, a.lastModified.toISOString()],
+    );
+    return { newSlots };
+  });
+}
+
+/** Recomputes item_state for every item of the house from the last 14 days of hourly data. */
+export async function refreshState(db: Db, houseId: number, now: Date): Promise<void> {
+  await db.query(
+    `WITH flat AS (
+       SELECT p.item_id, t.m, t.l, t.q,
+              (p.day + (t.i - 1) * interval '1 hour') AT TIME ZONE 'UTC' AS ts
+         FROM price_hourly p
+        CROSS JOIN LATERAL unnest(p.market, p.low, p.qty) WITH ORDINALITY AS t(m, l, q, i)
+        WHERE p.house_id = $1 AND p.day >= ($2::timestamptz - interval '14 days')::date AND t.m IS NOT NULL
+     ), recent AS (
+       SELECT * FROM flat WHERE ts > $2::timestamptz - interval '14 days' AND ts <= $2::timestamptz
+     ), agg AS (
+       SELECT item_id,
+              (array_agg(m ORDER BY ts DESC))[1] AS latest_market,
+              (array_agg(l ORDER BY ts DESC))[1] AS latest_low,
+              (array_agg(q ORDER BY ts DESC))[1] AS latest_qty,
+              max(ts) AS latest_at,
+              round((percentile_cont(0.5) WITHIN GROUP (ORDER BY m::float8))::numeric)::int AS median14,
+              count(*)::int AS hours
+         FROM recent GROUP BY item_id
+     ), ids AS (
+       SELECT item_id FROM agg UNION SELECT item_id FROM item_state WHERE house_id = $1
+     ), first_day AS (
+       SELECT item_id, min(day) AS d FROM price_daily WHERE house_id = $1 GROUP BY item_id
+     )
+     INSERT INTO item_state (item_id, house_id, latest_market, latest_low, latest_qty, latest_at, median14, days_of_data, hours_listed_14d)
+     SELECT ids.item_id, $1, agg.latest_market, agg.latest_low, agg.latest_qty, agg.latest_at, agg.median14,
+            COALESCE($3::date - first_day.d + 1, 0), COALESCE(agg.hours, 0)
+       FROM ids LEFT JOIN agg USING (item_id) LEFT JOIN first_day USING (item_id)
+     ON CONFLICT (item_id, house_id) DO UPDATE
+       SET latest_market = EXCLUDED.latest_market, latest_low = EXCLUDED.latest_low, latest_qty = EXCLUDED.latest_qty,
+           latest_at = EXCLUDED.latest_at, median14 = EXCLUDED.median14,
+           days_of_data = EXCLUDED.days_of_data, hours_listed_14d = EXCLUDED.hours_listed_14d`,
+    [houseId, now.toISOString(), utcDate(now)],
+  );
+}
+
+/** Drops hourly detail older than the retention (min 14 days). Daily, rhythm and state are kept forever. */
+export async function prune(db: Db, now: Date, retentionDays: number = CONFIG.hourlyRetentionDays): Promise<{ deletedDays: number }> {
+  const days = Math.max(MIN_RETENTION_DAYS, Math.floor(retentionDays));
+  const { rows } = await db.query<{ n: number }>(
+    `WITH d AS (DELETE FROM price_hourly WHERE day < $1::date - $2::int RETURNING 1)
+     SELECT count(*)::int AS n FROM d`,
+    [utcDate(now), days],
+  );
+  return { deletedDays: rows[0]?.n ?? 0 };
+}
+
+export async function upsertItems(db: Db, items: { id: number; name: string; quality: number; icon: string | null }[]): Promise<void> {
+  if (items.length === 0) return;
+  await db.query(
+    `INSERT INTO item (id, name, quality, icon)
+     SELECT * FROM unnest($1::int[], $2::text[], $3::smallint[], $4::text[])
+     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, quality = EXCLUDED.quality, icon = EXCLUDED.icon`,
+    [items.map((i) => i.id), items.map((i) => i.name), items.map((i) => i.quality), items.map((i) => i.icon)],
+  );
+}
+
+/** Ids tracked in item_state that have no item row yet (names still to fetch). */
+export async function unknownItemIds(db: Db, limit: number): Promise<number[]> {
+  const { rows } = await db.query<{ item_id: number }>(
+    `SELECT DISTINCT s.item_id FROM item_state s
+      WHERE NOT EXISTS (SELECT 1 FROM item i WHERE i.id = s.item_id)
+      ORDER BY s.item_id LIMIT $1`,
+    [limit],
+  );
+  return rows.map((r) => r.item_id);
+}
+
+export async function tableSizes(db: Db): Promise<{ table: string; bytes: number }[]> {
+  const { rows } = await db.query<{ tbl: string; bytes: string | number }>(
+    "SELECT t AS tbl, pg_total_relation_size(t::regclass)::float8 AS bytes FROM unnest($1::text[]) AS t",
+    [[...TABLES]],
+  );
+  return rows.map((r) => ({ table: r.tbl, bytes: Number(r.bytes) }));
+}
