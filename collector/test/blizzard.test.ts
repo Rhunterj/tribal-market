@@ -166,7 +166,7 @@ describe("fetchItem", () => {
   it("fetches from the static namespace and maps quality", async () => {
     const s = stub([item("EPIC")]);
     const api = await createApi(env, s.fetchImpl);
-    expect(await api.fetchItem(7)).toEqual({ id: 7, name: "Thing", quality: 4, icon: null });
+    expect(await api.fetchItem(7)).toEqual({ id: 7, name: "Thing", quality: 4, icon: null, vendorPrice: null });
     expect(s.apiCalls()[0]!.url).toBe("https://eu.api.blizzard.com/data/wow/item/7?namespace=static-forever-eu&locale=en_GB");
   });
 
@@ -186,7 +186,7 @@ describe("fetchItem", () => {
   it("falls back to classic1x when forever has no record", async () => {
     const s = stub([status(404), ok({ id: 7, name: "Destiny", quality: { type: "EPIC" } }, null)]);
     const api = await createApi(env, s.fetchImpl);
-    expect(await api.fetchItem(7)).toEqual({ id: 7, name: "Destiny", quality: 4, icon: null });
+    expect(await api.fetchItem(7)).toEqual({ id: 7, name: "Destiny", quality: 4, icon: null, vendorPrice: null });
     expect(s.apiCalls()[1]!.url).toBe("https://eu.api.blizzard.com/data/wow/item/7?namespace=static-classic1x-eu&locale=en_GB");
   });
 
@@ -217,5 +217,113 @@ describe("fetchItem", () => {
     const assertion = expect(api.fetchItem(7)).rejects.toThrow(/500/);
     await vi.advanceTimersByTimeAsync(14000);
     await assertion;
+  });
+});
+
+describe("fetchItem vendor price", () => {
+  it("reads purchase_price from the body and falls back to null", async () => {
+    const s = stub([ok({ id: 7, name: "Thing", purchase_price: 20 }, null), ok({ id: 8, name: "Other" }, null)]);
+    const api = await createApi(env, s.fetchImpl);
+    expect((await api.fetchItem(7))?.vendorPrice).toBe(20);
+    expect((await api.fetchItem(8))?.vendorPrice).toBeNull();
+  });
+
+  it("ignores a purchase_price that is not a non-negative integer", async () => {
+    const s = stub([ok({ id: 7, name: "A", purchase_price: -1 }, null), ok({ id: 8, name: "B", purchase_price: 1.5 }, null)]);
+    const api = await createApi(env, s.fetchImpl);
+    expect((await api.fetchItem(7))?.vendorPrice).toBeNull();
+    expect((await api.fetchItem(8))?.vendorPrice).toBeNull();
+  });
+});
+
+describe("fetchRecipeIndex", () => {
+  const QUERY = "namespace=static-forever-eu&locale=en_GB";
+  const base = "https://eu.api.blizzard.com/data/wow";
+
+  it("walks index, profession and skill tier, skipping [DNT] professions", async () => {
+    const s = stub([
+      ok({ professions: [{ id: 171, name: "Alchemy" }, { id: 999, name: "Test Profession [DNT]" }] }, null),
+      ok({ id: 171, name: "Alchemy", skill_tiers: [{ id: 2000, name: "Classic Alchemy" }] }, null),
+      ok({ categories: [{ recipes: [{ id: 1378, name: "Elixir of Minor Strength" }] }] }, null),
+    ]);
+    const api = await createApi(env, s.fetchImpl);
+    expect(await api.fetchRecipeIndex()).toEqual([{ recipeId: 1378, professionId: 171, professionName: "Alchemy" }]);
+    expect(s.apiCalls().map((c) => c.url)).toEqual([
+      `${base}/profession/index?${QUERY}`,
+      `${base}/profession/171?${QUERY}`,
+      `${base}/profession/171/skill-tier/2000?${QUERY}`,
+    ]);
+  });
+
+  it("de-duplicates recipes by id and tolerates a profession without skill tiers", async () => {
+    const s = stub([
+      ok({ professions: [{ id: 171, name: "Alchemy" }, { id: 182, name: "Herbalism" }] }, null),
+      ok({ id: 171, skill_tiers: [{ id: 1 }, { id: 2 }] }, null),
+      ok({ categories: [{ recipes: [{ id: 5 }, { id: 6 }] }] }, null),
+      ok({ categories: [{ recipes: [{ id: 6 }, { id: 7 }] }] }, null),
+      ok({ id: 182 }, null),
+    ]);
+    const api = await createApi(env, s.fetchImpl);
+    expect((await api.fetchRecipeIndex()).map((r) => r.recipeId)).toEqual([5, 6, 7]);
+  });
+
+  it("throws on a non-OK response", async () => {
+    const s = stub([ok({ professions: [{ id: 171, name: "Alchemy" }] }, null), status(403)]);
+    const api = await createApi(env, s.fetchImpl);
+    await expect(api.fetchRecipeIndex()).rejects.toThrow(/403/);
+  });
+});
+
+describe("fetchRecipe", () => {
+  const body = { id: 1378, name: "Elixir of Minor Strength", crafted_item: { id: 2454 }, crafted_quantity: { value: 1 }, reagents: [{ reagent: { id: 2449 }, quantity: 1 }] };
+
+  it("maps a recipe", async () => {
+    const s = stub([ok(body, null)]);
+    const api = await createApi(env, s.fetchImpl);
+    expect(await api.fetchRecipe(1378)).toEqual({
+      id: 1378,
+      name: "Elixir of Minor Strength",
+      craftedItemId: 2454,
+      craftedQuantity: 1,
+      reagents: [{ itemId: 2449, quantity: 1 }],
+    });
+    expect(s.apiCalls()[0]!.url).toBe("https://eu.api.blizzard.com/data/wow/recipe/1378?namespace=static-forever-eu&locale=en_GB");
+  });
+
+  it("returns null without a crafted item, and on 404", async () => {
+    const { crafted_item: _omit, ...noItem } = body;
+    const s = stub([ok(noItem, null), status(404)]);
+    const api = await createApi(env, s.fetchImpl);
+    expect(await api.fetchRecipe(1378)).toBeNull();
+    expect(await api.fetchRecipe(1378)).toBeNull();
+  });
+
+  it("averages a minimum and maximum quantity, defaulting to 1", async () => {
+    const s = stub([ok({ ...body, crafted_quantity: { minimum: 1, maximum: 3 } }, null), ok({ ...body, crafted_quantity: undefined }, null)]);
+    const api = await createApi(env, s.fetchImpl);
+    expect((await api.fetchRecipe(1378))?.craftedQuantity).toBe(2);
+    expect((await api.fetchRecipe(1378))?.craftedQuantity).toBe(1);
+  });
+
+  it("merges repeated reagents and drops invalid ones", async () => {
+    const reagents = [
+      { reagent: { id: 5 }, quantity: 2 },
+      { reagent: { id: 6 }, quantity: 1 },
+      { reagent: { id: 5 }, quantity: 3 },
+      { reagent: { id: 0 }, quantity: 1 },
+      { reagent: { id: 7 }, quantity: 0 },
+    ];
+    const s = stub([ok({ ...body, reagents }, null)]);
+    const api = await createApi(env, s.fetchImpl);
+    expect((await api.fetchRecipe(1378))?.reagents).toEqual([
+      { itemId: 5, quantity: 5 },
+      { itemId: 6, quantity: 1 },
+    ]);
+  });
+
+  it("throws on other failures", async () => {
+    const s = stub([status(403)]);
+    const api = await createApi(env, s.fetchImpl);
+    await expect(api.fetchRecipe(1378)).rejects.toThrow(/403/);
   });
 });

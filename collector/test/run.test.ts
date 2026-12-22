@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applySchema, type Db } from "@tribal-market/core/db";
 import { pgliteDb } from "@tribal-market/core/testing";
+import type { RecipeRef } from "@tribal-market/core/db";
 import type { Api } from "../src/blizzard.js";
 import { collectOnce } from "../src/collect.js";
 
@@ -14,7 +15,19 @@ const NOW = new Date("2026-12-22T10:20:00Z");
 
 type Bodies = { items: unknown; commodities: unknown };
 
-function fakeApi(opts: { bodies?: Bodies; lastModified?: Date; failKind?: "items" | "commodities"; item?: Api["fetchItem"] } = {}) {
+const recipeRefs = (...ids: number[]): RecipeRef[] => ids.map((recipeId) => ({ recipeId, professionId: 171, professionName: "Alchemy" }));
+const recipeFor = (id: number) => ({ id, name: `Recipe ${id}`, craftedItemId: 90000 + id, craftedQuantity: 1, reagents: [{ itemId: 91000 + id, quantity: 2 }] });
+
+function fakeApi(
+  opts: {
+    bodies?: Bodies;
+    lastModified?: Date;
+    failKind?: "items" | "commodities";
+    item?: Api["fetchItem"];
+    recipeIndex?: Api["fetchRecipeIndex"];
+    recipe?: Api["fetchRecipe"];
+  } = {},
+) {
   const bodies = opts.bodies ?? { items: fixture("house-items.json"), commodities: fixture("house-commodities.json") };
   const lastModified = opts.lastModified ?? LAST_MODIFIED;
   const api: Api = {
@@ -23,7 +36,9 @@ function fakeApi(opts: { bodies?: Bodies; lastModified?: Date; failKind?: "items
       if (ifModifiedSince && ifModifiedSince >= lastModified) return { status: "unchanged" };
       return { status: "ok", lastModified, body: bodies[kind] };
     },
-    fetchItem: opts.item ?? (async (id) => ({ id, name: `Item ${id}`, quality: 2, icon: null })),
+    fetchItem: opts.item ?? (async (id) => ({ id, name: `Item ${id}`, quality: 2, icon: null, vendorPrice: null })),
+    fetchRecipeIndex: opts.recipeIndex ?? (async () => recipeRefs(1, 2)),
+    fetchRecipe: opts.recipe ?? (async (id) => recipeFor(id)),
   };
   return api;
 }
@@ -34,7 +49,10 @@ let db: Db;
 beforeEach(async () => {
   db = await pgliteDb();
   await applySchema(db);
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
+afterEach(() => vi.restoreAllMocks());
 
 describe("collectOnce", () => {
   it("writes both kinds, truncating to the UTC hour, and fetches names", async () => {
@@ -123,7 +141,7 @@ describe("collectOnce", () => {
       peak = Math.max(peak, active);
       await new Promise((r) => setTimeout(r, 5));
       active--;
-      return { id, name: `Item ${id}`, quality: 1, icon: null };
+      return { id, name: `Item ${id}`, quality: 1, icon: null, vendorPrice: null };
     };
     await collectOnce(db, fakeApi({ item }), { houseId: HOUSE, now: NOW });
     expect(peak).toBe(10);
@@ -133,7 +151,7 @@ describe("collectOnce", () => {
     const requested: number[] = [];
     const item: Api["fetchItem"] = async (id) => {
       requested.push(id);
-      return id === requested[0] ? null : { id, name: `Item ${id}`, quality: 1, icon: null };
+      return id === requested[0] ? null : { id, name: `Item ${id}`, quality: 1, icon: null, vendorPrice: null };
     };
     await collectOnce(db, fakeApi({ item }), { houseId: HOUSE, now: NOW });
     const missed = requested[0]!;
@@ -154,7 +172,7 @@ describe("collectOnce", () => {
   });
 
   it("counts failed name lookups without recording misses or failing the run", async () => {
-    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const spy = vi.mocked(console.log);
     const item: Api["fetchItem"] = async () => {
       throw new Error("names down");
     };
@@ -162,6 +180,80 @@ describe("collectOnce", () => {
     expect(result).toMatchObject({ items: "written", namesFetched: 0 });
     expect(spy).toHaveBeenCalledWith(expect.stringMatching(/0 named, 0 not found, \d+ failed/));
     expect(await count(db, "item_name_miss")).toBe(0);
-    spy.mockRestore();
+  });
+});
+
+describe("recipe stage", () => {
+  it("saves the recipes on a first run and names their ingredients in the same run", async () => {
+    const result = await collectOnce(db, fakeApi(), { houseId: HOUSE, now: NOW });
+    expect(result.recipesSaved).toBe(2);
+    expect(await count(db, "recipe")).toBe(2);
+    expect(await count(db, "recipe_reagent")).toBe(2);
+    const { rows } = await db.query<{ id: number }>("SELECT id FROM item WHERE id IN (90001, 91001, 91002)");
+    expect(rows.map((r) => r.id).sort()).toEqual([90001, 91001, 91002]);
+  });
+
+  it("leaves a thrown recipe pending, succeeds, and resumes without re-reading the index", async () => {
+    const recipeIndex = vi.fn(async () => recipeRefs(1, 2, 3));
+    const flaky = fakeApi({
+      recipeIndex,
+      recipe: async (id) => {
+        if (id === 2) throw new Error("recipe down");
+        return recipeFor(id);
+      },
+    });
+    const first = await collectOnce(db, flaky, { houseId: HOUSE, now: NOW });
+    expect(first.recipesSaved).toBe(2);
+    expect(await count(db, "recipe")).toBe(2);
+    expect((await db.query<{ recipe_id: number }>("SELECT recipe_id FROM recipe_pending")).rows.map((r) => r.recipe_id)).toEqual([2]);
+
+    const second = await collectOnce(db, fakeApi({ recipeIndex }), { houseId: HOUSE, now: NOW });
+    expect(second.recipesSaved).toBe(1);
+    expect(await count(db, "recipe")).toBe(3);
+    expect(await count(db, "recipe_pending")).toBe(0);
+    expect(recipeIndex).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears recipes that return null without saving them", async () => {
+    const result = await collectOnce(db, fakeApi({ recipe: async (id) => (id === 1 ? null : recipeFor(id)) }), { houseId: HOUSE, now: NOW });
+    expect(result.recipesSaved).toBe(1);
+    expect(await count(db, "recipe_pending")).toBe(0);
+  });
+
+  it("does not fail the run when the recipe index cannot be fetched", async () => {
+    const recipeIndex = async (): Promise<RecipeRef[]> => {
+      throw new Error("index down");
+    };
+    const result = await collectOnce(db, fakeApi({ recipeIndex }), { houseId: HOUSE, now: NOW });
+    expect(result).toMatchObject({ items: "written", commodities: "written", recipesSaved: 0 });
+    expect(await count(db, "price_hourly")).toBeGreaterThan(0);
+    expect(vi.mocked(console.error)).toHaveBeenCalledWith(expect.stringContaining("Recipe stage failed (ignored)"));
+  });
+
+  it("does nothing on a later run the same day once complete", async () => {
+    await collectOnce(db, fakeApi(), { houseId: HOUSE, now: NOW });
+    const recipeIndex = vi.fn(async () => recipeRefs(1, 2));
+    const recipe = vi.fn(async (id: number) => recipeFor(id));
+    const result = await collectOnce(db, fakeApi({ recipeIndex, recipe }), { houseId: HOUSE, now: new Date("2026-12-22T11:20:00Z") });
+    expect(result.recipesSaved).toBe(0);
+    expect(recipeIndex).not.toHaveBeenCalled();
+    expect(recipe).not.toHaveBeenCalled();
+  });
+
+  it("fetches at most 500 recipes per run, 10 at a time", async () => {
+    let active = 0;
+    let peak = 0;
+    const recipe: Api["fetchRecipe"] = async (id) => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 1));
+      active--;
+      return recipeFor(id);
+    };
+    const recipeIndex = async () => recipeRefs(...Array.from({ length: 520 }, (_, i) => i + 1));
+    const result = await collectOnce(db, fakeApi({ recipe, recipeIndex }), { houseId: HOUSE, now: NOW });
+    expect(result.recipesSaved).toBe(500);
+    expect(await count(db, "recipe_pending")).toBe(20);
+    expect(peak).toBe(10);
   });
 });

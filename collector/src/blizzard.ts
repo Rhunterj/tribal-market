@@ -1,6 +1,6 @@
-import type { Kind } from "@tribal-market/core/db";
+import type { Kind, RecipeRef, RecipeRow } from "@tribal-market/core/db";
 
-export type Item = { id: number; name: string; quality: number; icon: string | null };
+export type Item = { id: number; name: string; quality: number; icon: string | null; vendorPrice: number | null };
 
 export type Api = {
   fetchSnapshot(
@@ -10,6 +10,10 @@ export type Api = {
   ): Promise<{ status: "unchanged" } | { status: "ok"; lastModified: Date; body: unknown }>;
   /** The item, or null when neither namespace knows it (a definite miss). Throws on any other failure. */
   fetchItem(id: number): Promise<Item | null>;
+  /** Every recipe of every profession, de-duplicated by recipe id. Throws on any non-OK response. */
+  fetchRecipeIndex(): Promise<RecipeRef[]>;
+  /** The recipe, or null when it is unknown or makes no item. Throws on any other failure. */
+  fetchRecipe(id: number): Promise<Omit<RecipeRow, "professionId" | "professionName"> | null>;
 };
 
 export type ApiEnv = { clientId: string; clientSecret: string; region: string; rulesetId: number };
@@ -19,6 +23,10 @@ const RETRY_WAITS_MS = [2000, 4000, 8000];
 const SNAPSHOT_TIMEOUT_MS = 120_000;
 const SHORT_TIMEOUT_MS = 30_000;
 const QUALITY: Record<string, number> = { POOR: 0, COMMON: 1, UNCOMMON: 2, RARE: 3, EPIC: 4, LEGENDARY: 5 };
+
+const isId = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0;
+const asRecord = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
+const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const retryable = (status: number) => status === 429 || status >= 500;
@@ -61,6 +69,7 @@ async function getToken(env: ApiEnv, fetchImpl: typeof fetch): Promise<string> {
 export async function createApi(env: ApiEnv, fetchImpl: typeof fetch = fetch): Promise<Api> {
   const token = await getToken(env, fetchImpl);
   const base = `https://${env.region}.api.blizzard.com`;
+  const staticQuery = `namespace=static-forever-${env.region}&locale=${LOCALE}`;
   const dynamicQuery = `namespace=dynamic-forever-${env.region}&locale=${LOCALE}`;
 
   return {
@@ -89,12 +98,63 @@ export async function createApi(env: ApiEnv, fetchImpl: typeof fetch = fetch): P
         );
         if (res.status === 404) continue;
         if (!res.ok) throw new Error(`Blizzard item ${id} request failed: HTTP ${res.status}`);
-        const body = (await res.json()) as { name?: unknown; quality?: { type?: unknown } };
+        const body = (await res.json()) as { name?: unknown; quality?: { type?: unknown }; purchase_price?: unknown };
+        const price = body.purchase_price;
         if (typeof body.name !== "string" || body.name === "") continue;
         const type = body.quality?.type;
-        return { id, name: body.name, quality: (typeof type === "string" ? QUALITY[type] : undefined) ?? 1, icon: null };
+        return { id, name: body.name, quality: (typeof type === "string" ? QUALITY[type] : undefined) ?? 1, icon: null, vendorPrice: Number.isInteger(price) && (price as number) >= 0 ? (price as number) : null };
       }
       return null;
+    },
+
+    async fetchRecipeIndex() {
+      const get = async (path: string): Promise<Record<string, unknown>> => {
+        const res = await fetchWithRetry(fetchImpl, `${base}${path}?${staticQuery}`, { headers: { Authorization: `Bearer ${token}` } }, SHORT_TIMEOUT_MS);
+        if (!res.ok) throw new Error(`Blizzard ${path} request failed: HTTP ${res.status}`);
+        return asRecord(await res.json());
+      };
+      const refs = new Map<number, RecipeRef>();
+      for (const entry of asArray((await get("/data/wow/profession/index")).professions)) {
+        const { id: professionId, name } = asRecord(entry);
+        if (!isId(professionId) || typeof name !== "string" || name.includes("[DNT]")) continue;
+        for (const tier of asArray((await get(`/data/wow/profession/${professionId}`)).skill_tiers)) {
+          const tierId = asRecord(tier).id;
+          if (!isId(tierId)) continue;
+          for (const category of asArray((await get(`/data/wow/profession/${professionId}/skill-tier/${tierId}`)).categories)) {
+            for (const recipe of asArray(asRecord(category).recipes)) {
+              const recipeId = asRecord(recipe).id;
+              if (isId(recipeId) && !refs.has(recipeId)) refs.set(recipeId, { recipeId, professionId, professionName: name });
+            }
+          }
+        }
+      }
+      return [...refs.values()];
+    },
+
+    async fetchRecipe(id) {
+      const res = await fetchWithRetry(fetchImpl, `${base}/data/wow/recipe/${id}?${staticQuery}`, { headers: { Authorization: `Bearer ${token}` } }, SHORT_TIMEOUT_MS);
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`Blizzard recipe ${id} request failed: HTTP ${res.status}`);
+      const body = asRecord(await res.json());
+      const craftedItemId = asRecord(body.crafted_item).id;
+      if (!isId(craftedItemId)) return null;
+      const q = asRecord(body.crafted_quantity);
+      const craftedQuantity =
+        typeof q.value === "number" ? q.value : typeof q.minimum === "number" && typeof q.maximum === "number" ? (q.minimum + q.maximum) / 2 : 1;
+      // A repeated ingredient is one reagent line: the store keys reagents by (recipe, item).
+      const reagents = new Map<number, number>();
+      for (const entry of asArray(body.reagents)) {
+        const itemId = asRecord(asRecord(entry).reagent).id;
+        const quantity = asRecord(entry).quantity;
+        if (isId(itemId) && isId(quantity)) reagents.set(itemId, (reagents.get(itemId) ?? 0) + quantity);
+      }
+      return {
+        id,
+        name: typeof body.name === "string" ? body.name : `Recipe ${id}`,
+        craftedItemId,
+        craftedQuantity,
+        reagents: [...reagents].map(([itemId, quantity]) => ({ itemId, quantity })),
+      };
     },
   };
 }

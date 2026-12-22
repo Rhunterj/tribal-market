@@ -1,11 +1,29 @@
 import { parseSnapshot, reduceListings } from "@tribal-market/core";
-import { getSnapshotMark, prune, recordNameMisses, refreshState, unknownItemIds, upsertItems, writeHour, type Db, type Kind } from "@tribal-market/core/db";
+import {
+  getSnapshotMark,
+  pendingRecipes,
+  prune,
+  queueRecipes,
+  recipeSyncDue,
+  recordNameMisses,
+  refreshState,
+  saveRecipes,
+  unknownItemIds,
+  upsertItems,
+  writeHour,
+  type Db,
+  type Kind,
+  type RecipeRef,
+  type RecipeRow,
+} from "@tribal-market/core/db";
 import type { Api, Item } from "./blizzard.js";
 import { describeError } from "./errors.js";
 
 const KINDS: Kind[] = ["items", "commodities"];
 const NAMES_PER_RUN = 500;
 const NAME_CONCURRENCY = 10;
+const RECIPES_PER_RUN = 500;
+const RECIPE_CONCURRENCY = 10;
 
 const truncateToUtcHour = (d: Date) => new Date(Math.floor(d.getTime() / 3_600_000) * 3_600_000);
 
@@ -48,6 +66,27 @@ async function fetchNames(api: Api, ids: number[]): Promise<{ found: Item[]; mis
   return { found, missed, failed };
 }
 
+async function fetchRecipes(api: Api, refs: RecipeRef[]): Promise<{ saved: RecipeRow[]; skipped: number[]; failed: number }> {
+  const saved: RecipeRow[] = [];
+  const skipped: number[] = [];
+  let failed = 0;
+  let next = 0;
+  const worker = async () => {
+    while (next < refs.length) {
+      const ref = refs[next++]!;
+      try {
+        const recipe = await api.fetchRecipe(ref.recipeId);
+        if (recipe) saved.push({ ...recipe, professionId: ref.professionId, professionName: ref.professionName });
+        else skipped.push(ref.recipeId);
+      } catch {
+        failed++; // transient: stays pending, tried again next run
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(RECIPE_CONCURRENCY, refs.length) }, worker));
+  return { saved, skipped, failed };
+}
+
 /**
  * Collects the latest snapshot of each kind. The kinds are independent: one failing does not stop the other
  * from being written, and the first error is rethrown afterwards.
@@ -56,7 +95,7 @@ export async function collectOnce(
   db: Db,
   api: Api,
   opts: { houseId: number; now: Date },
-): Promise<{ items: "written" | "unchanged"; commodities: "written" | "unchanged"; newSlots: number; namesFetched: number }> {
+): Promise<{ items: "written" | "unchanged"; commodities: "written" | "unchanged"; newSlots: number; namesFetched: number; recipesSaved: number }> {
   const settled = await Promise.allSettled(KINDS.map((kind) => collectKind(db, api, opts.houseId, kind)));
   const [items, commodities] = settled;
   const ok = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
@@ -69,6 +108,20 @@ export async function collectOnce(
       await prune(db, opts.now);
     } catch (err) {
       stageError = err;
+    }
+  }
+  // Recipes come before names so that new ingredient and product ids are named in the same run.
+  let recipesSaved = 0;
+  if (ok.length > 0) {
+    try {
+      if (await recipeSyncDue(db, opts.now)) await queueRecipes(db, await api.fetchRecipeIndex());
+      const { saved, skipped, failed } = await fetchRecipes(api, await pendingRecipes(db, RECIPES_PER_RUN));
+      await saveRecipes(db, saved, skipped, opts.now);
+      recipesSaved = saved.length;
+      const remaining = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM recipe_pending")).rows[0]!.n;
+      console.log(`recipes: ${saved.length} saved, ${skipped.length} skipped, ${failed} failed, ${remaining} pending`);
+    } catch (err) {
+      console.error(`Recipe stage failed (ignored): ${describeError(err)}`);
     }
   }
   // Names are fetched on every run that reached Blizzard, new snapshot or not, so a backlog drains between snapshots.
@@ -96,5 +149,6 @@ export async function collectOnce(
     commodities: (commodities as PromiseFulfilledResult<{ result: "written" | "unchanged" }>).value.result,
     newSlots: ok.reduce((sum, r) => sum + r.newSlots, 0),
     namesFetched,
+    recipesSaved,
   };
 }
