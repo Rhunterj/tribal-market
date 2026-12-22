@@ -59,7 +59,13 @@ end
 -- What the hooks have done this session, for /tm debug.
 local debug = { hook = "none", calls = 0, shown = 0, lastItem = nil, lastError = nil }
 
--- Known recipes: TribalMarket_Known[realm .. "-" .. character][profession name] = { recipe id, … } (ascending).
+local function itemIdFromLink(link)
+  if type(link) ~= "string" then return nil end
+  local id = string.match(link, "item:(%d+)")
+  return id and tonumber(id) or nil
+end
+
+-- Known recipes: TribalMarket_Known[character .. "-" .. realm][profession name] = { [crafted item id] = true, … }.
 local function characterKey()
   local name, realm = "?", "?"
   if UnitName then
@@ -70,49 +76,47 @@ local function characterKey()
     local ok, v = pcall(GetRealmName)
     if ok and type(v) == "string" and v ~= "" then realm = v end
   end
-  return realm .. "-" .. name
+  return name .. "-" .. realm
 end
 
--- The current character's professions as { [name] = { [id] = true } }, and how many ids there are in all; nil when empty.
+-- The current character's professions as { [name] = { [id] = true } }, how many ids there are in all and how many
+-- professions; nil when empty.
 local function knownForCharacter()
   local mine = type(TribalMarket_Known) == "table" and TribalMarket_Known[characterKey()]
   if type(mine) ~= "table" then return nil, 0, 0 end
   local professions, ids, count = {}, 0, 0
-  for name, list in pairs(mine) do
-    if type(name) == "string" and type(list) == "table" then
-      local set = {}
-      for _, id in ipairs(list) do set[id] = true; ids = ids + 1 end
+  for name, set in pairs(mine) do
+    if type(name) == "string" and type(set) == "table" then
       professions[name] = set
       count = count + 1
+      for _ in pairs(set) do ids = ids + 1 end
     end
   end
   if count == 0 then return nil, 0, 0 end
   return professions, ids, count
 end
 
--- Reads the open profession window (classic trade skill API; every call guarded) and replaces that profession's list.
+-- Reads the open profession window (classic trade skill API; every call guarded) and replaces that profession's set.
 local function scanTradeSkill()
-  if not (GetTradeSkillLine and GetNumTradeSkills and GetTradeSkillInfo and GetTradeSkillRecipeLink) then return end
+  if not (GetTradeSkillLine and GetNumTradeSkills and GetTradeSkillInfo and GetTradeSkillItemLink) then return end
   local name = GetTradeSkillLine()
   if type(name) ~= "string" or name == "" or name == "UNKNOWN" then return end
-  local seen, ids = {}, {}
+  local set, found = {}, false
   for i = 1, GetNumTradeSkills() or 0 do
     local _, kind = GetTradeSkillInfo(i)
     if kind ~= "header" then
-      local link = GetTradeSkillRecipeLink(i)
-      local id = type(link) == "string" and tonumber(string.match(link, "enchant:(%d+)")) or nil
-      if id and id > 0 and not seen[id] then
-        seen[id] = true
-        ids[#ids + 1] = id
+      local id = itemIdFromLink(GetTradeSkillItemLink(i))
+      if id and id > 0 then
+        set[id] = true
+        found = true
       end
     end
   end
-  if #ids == 0 then return end
-  table.sort(ids)
+  if not found then return end
   if type(TribalMarket_Known) ~= "table" then TribalMarket_Known = {} end
   local key = characterKey()
   if type(TribalMarket_Known[key]) ~= "table" then TribalMarket_Known[key] = {} end
-  TribalMarket_Known[key][name] = ids
+  TribalMarket_Known[key][name] = set
 end
 
 if CreateFrame then
@@ -130,12 +134,6 @@ if CreateFrame then
       end
     end)
   end
-end
-
-local function itemIdFromLink(link)
-  if type(link) ~= "string" then return nil end
-  local id = string.match(link, "item:(%d+)")
-  return id and tonumber(id) or nil
 end
 
 local function itemIdFor(tooltip, tooltipData)
