@@ -1,3 +1,4 @@
+import { normalizeSearch } from "../search.js";
 import { CONFIG } from "../config.js";
 import type { AddonRow } from "../types.js";
 import { nowVerdict, rhythmWindows } from "../verdict.js";
@@ -94,7 +95,7 @@ export async function getHouseInfo(db: Db, houseId: number, now: Date): Promise<
 const escapeLike = (q: string) => q.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 export async function searchItems(db: Db, houseId: number, q: string, limit: number): Promise<ItemSummary[]> {
-  const term = q.trim();
+  const term = normalizeSearch(q);
   if (term === "") return [];
   const { rows } = await db.query<SummaryRow>(
     // Names that start with the term come first: that is what someone typing a name expects to see suggested.

@@ -33,6 +33,15 @@ describe("highlightParts", () => {
   });
 });
 
+describe("highlightParts with apostrophes", () => {
+  it("highlights a plain apostrophe in the name when a typographic one was typed", () => {
+    expect(highlightParts("Wizard's Belt", "wizard\u2019s")).toEqual([
+      { text: "Wizard's", match: true },
+      { text: " Belt", match: false },
+    ]);
+  });
+});
+
 describe("isSearchable", () => {
   it("starts at the third character, not counting surrounding spaces", () => {
     expect(MIN_SEARCH_CHARS).toBe(3);

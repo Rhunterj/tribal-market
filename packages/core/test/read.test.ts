@@ -126,6 +126,13 @@ describe("searchItems", () => {
     expect(await searchItems(db, HOUSE, "   ", 20)).toEqual([]);
   });
 
+  it("finds a name with an apostrophe when the search uses a typographic one", async () => {
+    const db = await fixture();
+    await upsertItems(db, [{ id: 13468, name: "Wizard's Belt", quality: 2, icon: null }]);
+    expect((await searchItems(db, HOUSE, "wizard\u2019s", 20)).map((i) => i.id)).toEqual([13468]);
+    expect((await searchItems(db, HOUSE, "Wizard's", 20)).map((i) => i.id)).toEqual([13468]);
+  });
+
   it("only returns items tracked for the house", async () => {
     const db = await fixture();
     expect(await searchItems(db, 99, "lotus", 20)).toEqual([]);
