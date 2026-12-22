@@ -96,26 +96,9 @@ local function knownForCharacter()
   return professions, ids, count
 end
 
--- Reads the open profession window (classic trade skill API; every call guarded) and merges what it lists into that profession's set.
-local function scanTradeSkill()
-  if not (GetTradeSkillLine and GetNumTradeSkills and GetTradeSkillInfo and GetTradeSkillItemLink) then return end
-  local name = GetTradeSkillLine()
-  if type(name) ~= "string" or name == "" or name == "UNKNOWN" then return end
-  -- Someone else's (linked or guild) profession window is not this character's recipes.
-  if IsTradeSkillLinked and IsTradeSkillLinked() then return end
-  if IsTradeSkillGuild and IsTradeSkillGuild() then return end
-  local set, found = {}, false
-  for i = 1, GetNumTradeSkills() or 0 do
-    local _, kind = GetTradeSkillInfo(i)
-    if kind ~= "header" then
-      local id = itemIdFromLink(GetTradeSkillItemLink(i))
-      if id and id > 0 then
-        set[id] = true
-        found = true
-      end
-    end
-  end
-  if not found then return end
+-- Merges a set of crafted item ids into the current character's stored set for a profession; writes nothing when empty.
+local function storeKnown(name, set)
+  if next(set) == nil then return end
   if type(TribalMarket_Known) ~= "table" then TribalMarket_Known = {} end
   local key = characterKey()
   if type(TribalMarket_Known[key]) ~= "table" then TribalMarket_Known[key] = {} end
@@ -125,18 +108,102 @@ local function scanTradeSkill()
   for id in pairs(set) do stored[id] = true end
 end
 
+-- Reads the open profession window (classic trade skill API; every call guarded) and merges what it lists into that profession's set.
+local function scanClassic()
+  if not (GetTradeSkillLine and GetNumTradeSkills and GetTradeSkillInfo and GetTradeSkillItemLink) then return end
+  local name = GetTradeSkillLine()
+  if type(name) ~= "string" or name == "" or name == "UNKNOWN" then return end
+  -- Someone else's (linked or guild) profession window is not this character's recipes.
+  if IsTradeSkillLinked and IsTradeSkillLinked() then return end
+  if IsTradeSkillGuild and IsTradeSkillGuild() then return end
+  local set = {}
+  for i = 1, GetNumTradeSkills() or 0 do
+    local _, kind = GetTradeSkillInfo(i)
+    if kind ~= "header" then
+      local id = itemIdFromLink(GetTradeSkillItemLink(i))
+      if id and id > 0 then set[id] = true end
+    end
+  end
+  storeKnown(name, set)
+end
+
+local function modernApi()
+  local api = C_TradeSkillUI
+  if type(api) == "table" and type(api.GetAllRecipeIDs) == "function" and type(api.GetRecipeInfo) == "function"
+    and type(api.GetBaseProfessionInfo) == "function" then
+    return api
+  end
+  return nil
+end
+
+-- True when a boolean-ish API reports true or a non-zero number; a missing or failing function counts as no.
+local function reports(api, fn)
+  if type(api[fn]) ~= "function" then return false end
+  local ok, v = pcall(api[fn])
+  return ok and (v == true or (type(v) == "number" and v ~= 0))
+end
+
+local function nonEmpty(v) return type(v) == "string" and v ~= "" end
+
+-- Modern profession window (C_TradeSkillUI): every call guarded.
+local function scanModern(api)
+  if reports(api, "IsTradeSkillLinked") or reports(api, "IsTradeSkillGuild") or reports(api, "IsNPCCrafting") then return end
+  local ok, base = pcall(api.GetBaseProfessionInfo)
+  local name = ok and type(base) == "table" and base.professionName
+  if not nonEmpty(name) then return end
+  local okIds, ids = pcall(api.GetAllRecipeIDs)
+  if not okIds or type(ids) ~= "table" or ids[1] == nil then return end
+  -- Right after switching professions the list can still hold the previous profession's recipes.
+  if type(api.GetProfessionInfoByRecipeID) == "function" then
+    local okInfo, info = pcall(api.GetProfessionInfoByRecipeID, ids[1])
+    if okInfo and type(info) == "table" and nonEmpty(info.professionName) and nonEmpty(info.parentProfessionName) then
+      local function matches(v) return v == name or string.find(v, name, 1, true) ~= nil end
+      if not matches(info.professionName) and not matches(info.parentProfessionName) then return end
+    end
+  end
+  local set = {}
+  for _, recipeId in ipairs(ids) do
+    local okRecipe, recipe = pcall(api.GetRecipeInfo, recipeId)
+    if okRecipe and type(recipe) == "table" and recipe.learned == true and type(api.GetRecipeSchematic) == "function" then
+      local okSchematic, schematic = pcall(api.GetRecipeSchematic, recipeId, false)
+      local id = okSchematic and type(schematic) == "table" and schematic.outputItemID
+      if type(id) == "number" and id > 0 and id == math.floor(id) then set[id] = true end
+    end
+  end
+  storeKnown(name, set)
+end
+
+local function scanTradeSkill()
+  local api = modernApi()
+  if api then return scanModern(api) end
+  return scanClassic()
+end
+
+local function scanProtected()
+  local scanned, err = pcall(scanTradeSkill)
+  if not scanned then debug.lastError = tostring(err) end
+end
+
+local function apiKind()
+  if modernApi() then return "modern" end
+  if GetTradeSkillLine and GetNumTradeSkills and GetTradeSkillInfo and GetTradeSkillItemLink then return "classic" end
+  return "none"
+end
+
 if CreateFrame then
   local ok, frame = pcall(CreateFrame, "Frame")
   if ok and type(frame) == "table" and frame.RegisterEvent and frame.SetScript then
     frame:RegisterEvent("PLAYER_LOGIN")
     pcall(frame.RegisterEvent, frame, "TRADE_SKILL_SHOW")
     pcall(frame.RegisterEvent, frame, "TRADE_SKILL_UPDATE")
+    pcall(frame.RegisterEvent, frame, "TRADE_SKILL_LIST_UPDATE")
+    pcall(frame.RegisterEvent, frame, "TRADE_SKILL_DATA_SOURCE_CHANGED")
     frame:SetScript("OnEvent", function(self, event)
       if event == "PLAYER_LOGIN" then
         ensureHook()
-      elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" then
-        local scanned, err = pcall(scanTradeSkill)
-        if not scanned then debug.lastError = tostring(err) end
+      elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" or event == "TRADE_SKILL_LIST_UPDATE"
+        or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
+        scanProtected()
       end
     end)
   end
@@ -255,6 +322,7 @@ local function showRecipeWindow(code)
 end
 
 local function showRecipes()
+  scanProtected()
   local professions, ids, count = knownForCharacter()
   if not professions then
     print("Tribal Market: open a profession window first, then type /tm recipes again.")
@@ -282,7 +350,7 @@ SlashCmdList["TRIBALMARKET"] = function(arg)
     local _, ids = knownForCharacter()
     print("Tribal Market debug: hook=" .. debug.hook .. ", calls=" .. debug.calls .. ", shown=" .. debug.shown
       .. ", last item=" .. tostring(debug.lastItem or "none") .. ", last error=" .. tostring(debug.lastError or "none")
-      .. ", recipes=" .. ids)
+      .. ", recipes=" .. ids .. ", api=" .. apiKind())
     return
   end
   if command == "recipes" then

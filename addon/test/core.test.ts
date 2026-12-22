@@ -109,7 +109,7 @@ describe("Core.lua", () => {
           GameTooltip.AddLine = function() error("boom") end
           postCall(GameTooltip, { id = 13468 })
           SlashCmdList["TRIBALMARKET"](" Debug "); return first, printed[#printed]`);
-    expect(to_jsstring(lua.lua_tostring(L, -2))).toBe("Tribal Market debug: hook=processor, calls=0, shown=0, last item=none, last error=none, recipes=0");
+    expect(to_jsstring(lua.lua_tostring(L, -2))).toBe("Tribal Market debug: hook=processor, calls=0, shown=0, last item=none, last error=none, recipes=0, api=none");
     expect(to_jsstring(lua.lua_tostring(L, -1))).toMatch(/^Tribal Market debug: hook=processor, calls=2, shown=1, last item=13468, last error=.*boom/);
   });
 });
@@ -337,7 +337,7 @@ describe("Core.lua recipes", () => {
   });
 
   it("asks to open a profession window when nothing is recorded, and opens nothing", () => {
-    const [printed, boxes] = game("", `slash(" Recipes "); return lastPrinted(), #boxes`);
+    const [printed, boxes] = game("", `profession = "UNKNOWN"; slash(" Recipes "); return lastPrinted(), #boxes`);
     expect(printed).toBe("Tribal Market: open a profession window first, then type /tm recipes again.");
     expect(boxes).toBe("0");
   });
@@ -409,8 +409,8 @@ describe("Core.lua recipes", () => {
       fire("TRADE_SKILL_SHOW"); slash("debug"); local a = lastPrinted()
       GetTradeSkillInfo = function(i) return rows[i][1], rows[i][2] end
       fire("TRADE_SKILL_UPDATE"); slash("debug"); return a, lastPrinted()`);
-    expect(before).toMatch(/last error=.*boom.*, recipes=0$/);
-    expect(after).toMatch(/, recipes=2$/);
+    expect(before).toMatch(/last error=.*boom.*, recipes=0, api=classic$/);
+    expect(after).toMatch(/, recipes=2, api=classic$/);
   });
 
   it("prints the code to chat when the window cannot be created", () => {
@@ -424,6 +424,145 @@ describe("Core.lua recipes", () => {
       return a, b, lastPrinted()`, false);
     expect(status).toBe("Tribal Market: 1 items, data 3h old");
     expect(recipesLine).toBe("Tribal Market: open a profession window first, then type /tm recipes again.");
-    expect(debugLine).toMatch(/recipes=0$/);
+    expect(debugLine).toMatch(/recipes=0, api=none$/);
+  });
+});
+
+describe("Core.lua recipes through the modern profession API", () => {
+  function game(setup: string, script: string): string[] {
+    const L = lauxlib.luaL_newstate();
+    lualib.luaL_openlibs(L);
+    const exec = (code: string) => {
+      if (lauxlib.luaL_dostring(L, to_luastring(code)) !== 0) throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
+    };
+    exec(stubs('"Horde"'));
+    exec(`
+      frames = {}
+      boxes = {}
+      local function noop() end
+      CreateFrame = function(kind)
+        local f = { events = {}, kind = kind }
+        function f:RegisterEvent(e) self.events[e] = true end
+        function f:SetScript(s, fn) self[s] = fn end
+        function f:SetText(t) self.text = t end
+        function f:GetText() return self.text end
+        for _, m in ipairs({ "SetSize", "SetPoint", "SetMovable", "EnableMouse", "RegisterForDrag", "SetFrameStrata", "Show", "Hide",
+          "SetMultiLine", "SetAutoFocus", "SetFontObject", "SetScrollChild", "SetWidth", "SetHeight", "SetBackdrop", "SetClampedToScreen",
+          "SetMaxLetters", "StartMoving", "StopMovingOrSizing", "SetAllPoints", "SetNormalFontObject", "SetFocus", "HighlightText" }) do f[m] = noop end
+        function f:CreateFontString() return setmetatable({}, { __index = function() return noop end }) end
+        frames[#frames + 1] = f
+        if kind == "EditBox" then boxes[#boxes + 1] = f end
+        return f
+      end
+      UIParent = {}
+      UISpecialFrames = {}
+      function fire(event, ...) for _, f in ipairs(frames) do if f.events[event] and f.OnEvent then f.OnEvent(f, event, ...) end end end
+      function slash(s) SlashCmdList["TRIBALMARKET"](s) end
+      function lastPrinted() return printed[#printed] end
+      UnitName = function() return "Thrall" end
+      GetRealmName = function() return "Doomhammer" end
+      base = "Engineering"
+      learned = { [1] = true, [2] = true, [3] = false }
+      items = { [1] = 4357, [2] = 4358, [3] = 4359 }
+      C_TradeSkillUI = {
+        GetBaseProfessionInfo = function() return { professionName = base } end,
+        GetAllRecipeIDs = function() return { 1, 2, 3 } end,
+        GetRecipeInfo = function(id) return { name = "R" .. id, learned = learned[id] } end,
+        GetRecipeSchematic = function(id) return { outputItemID = items[id] } end,
+      }
+    `);
+    exec(read("Format.lua"));
+    exec(DATA);
+    exec(setup);
+    exec(read("Core.lua"));
+    exec(script);
+    const out: string[] = [];
+    for (let i = 1; i <= lua.lua_gettop(L); i++) out.push(to_jsstring(lua.lua_tostring(L, i)));
+    return out;
+  }
+  const NONE = "Tribal Market: open a profession window first, then type /tm recipes again.";
+
+  it("records learned recipes after TRADE_SKILL_LIST_UPDATE", () => {
+    const [printed, text] = game("", `fire("TRADE_SKILL_LIST_UPDATE"); slash("recipes"); return lastPrinted(), boxes[1].text`);
+    expect(printed).toBe("Tribal Market: 2 recipes in 1 professions.");
+    expect(text).toBe("TM1;Engineering;4357,4358");
+  });
+
+  it("records on TRADE_SKILL_DATA_SOURCE_CHANGED too", () => {
+    const [text] = game("", `fire("TRADE_SKILL_DATA_SOURCE_CHANGED"); slash("recipes"); return boxes[1].text`);
+    expect(text).toBe("TM1;Engineering;4357,4358");
+  });
+
+  it("scans on /tm recipes when no event was caught", () => {
+    const [printed, text] = game("", `slash("recipes"); return lastPrinted(), boxes[1].text`);
+    expect(printed).toBe("Tribal Market: 2 recipes in 1 professions.");
+    expect(text).toBe("TM1;Engineering;4357,4358");
+  });
+
+  it("skips a recipe without outputItemID or whose schematic raises", () => {
+    const [text, debugLine] = game("", `
+      items[1] = nil
+      C_TradeSkillUI.GetRecipeSchematic = function(id) if id == 2 then error("boom") end return { outputItemID = items[id] } end
+      learned[3] = true; items[3] = 4359
+      fire("TRADE_SKILL_LIST_UPDATE"); slash("recipes"); local t = boxes[1].text; slash("debug"); return t, lastPrinted()`);
+    expect(text).toBe("TM1;Engineering;4359");
+    expect(debugLine).toContain("last error=none");
+  });
+
+  it.each([["IsTradeSkillLinked", "true"], ["IsTradeSkillGuild", "true"], ["IsNPCCrafting", "true"], ["IsNPCCrafting", "1"]])(
+    "records nothing when %s returns %s", (fn, value) => {
+      const [printed, count] = game(`C_TradeSkillUI.${fn} = function() return ${value} end`,
+        `fire("TRADE_SKILL_LIST_UPDATE"); slash("recipes"); return lastPrinted(), #boxes`);
+      expect(printed).toBe(NONE);
+      expect(count).toBe("0");
+    });
+
+  it("records when the foreign-window checks say false, 0 or raise", () => {
+    const [printed] = game(`C_TradeSkillUI.IsTradeSkillLinked = function() return false end
+      C_TradeSkillUI.IsTradeSkillGuild = function() return 0 end
+      C_TradeSkillUI.IsNPCCrafting = function() error("x") end`, `slash("recipes"); return lastPrinted()`);
+    expect(printed).toBe("Tribal Market: 2 recipes in 1 professions.");
+  });
+
+  it("records nothing without a profession name", () => {
+    const [printed] = game(`C_TradeSkillUI.GetBaseProfessionInfo = function() return nil end`, `slash("recipes"); return lastPrinted()`);
+    expect(printed).toBe(NONE);
+  });
+
+  it("mismatch guard: another profession's recipes are not recorded", () => {
+    const [printed] = game(`C_TradeSkillUI.GetProfessionInfoByRecipeID = function() return { professionName = "Alchemy", parentProfessionName = "Alchemy" } end`,
+      `fire("TRADE_SKILL_LIST_UPDATE"); slash("recipes"); return lastPrinted()`);
+    expect(printed).toBe(NONE);
+  });
+
+  it("mismatch guard: a sub-profession of the base name is recorded", () => {
+    const [text] = game(`C_TradeSkillUI.GetProfessionInfoByRecipeID = function() return { professionName = "Classic Engineering", parentProfessionName = "Engineering" } end`,
+      `slash("recipes"); return boxes[1].text`);
+    expect(text).toBe("TM1;Engineering;4357,4358");
+  });
+
+  it("merges: a later scan with fewer learned recipes keeps earlier ids", () => {
+    const [text] = game("", `
+      fire("TRADE_SKILL_LIST_UPDATE"); learned[2] = false; items[1] = 4400; fire("TRADE_SKILL_LIST_UPDATE")
+      slash("recipes"); return boxes[1].text`);
+    expect(text).toBe("TM1;Engineering;4357,4358,4400");
+  });
+
+  it("falls back to the classic path when GetAllRecipeIDs is missing", () => {
+    const [printed, text, debugLine] = game(`
+      C_TradeSkillUI.GetAllRecipeIDs = nil
+      GetTradeSkillLine = function() return "Alchemy" end
+      GetNumTradeSkills = function() return 1 end
+      GetTradeSkillInfo = function() return "X", "easy" end
+      GetTradeSkillItemLink = function() return "|Hitem:2454:0|h" end`,
+      `fire("TRADE_SKILL_SHOW"); slash("recipes"); local p, t = lastPrinted(), boxes[1].text; slash("debug"); return p, t, lastPrinted()`);
+    expect(printed).toBe("Tribal Market: 1 recipes in 1 professions.");
+    expect(text).toBe("TM1;Alchemy;2454");
+    expect(debugLine).toMatch(/api=classic$/);
+  });
+
+  it("/tm debug names the modern API", () => {
+    const [debugLine] = game("", `slash("debug"); return lastPrinted()`);
+    expect(debugLine).toMatch(/recipes=0, api=modern$/);
   });
 });
