@@ -1,0 +1,13 @@
+.figure { margin: 0; }
+.caption { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.25rem; }
+.svg { width: 100%; height: auto; display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.grid { stroke: var(--line); stroke-width: 1; }
+.axis { fill: var(--muted); font-size: 11px; font-family: inherit; }
+.line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.low { fill: none; stroke: var(--accent); stroke-opacity: 0.35; stroke-width: 1; }
+.band { fill: var(--accent); fill-opacity: 0.18; }
+.dot { fill: var(--accent); }
+.lowDot { fill: var(--accent); fill-opacity: 0.35; }
+.qty { fill: var(--muted); fill-opacity: 0.55; }
+.guide { stroke: var(--text); stroke-opacity: 0.4; stroke-dasharray: 3 3; }
+.readout { min-height: 1.4em; margin: 0.35rem 0 0; font-size: 0.8125rem; color: var(--muted); }

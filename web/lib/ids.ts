@@ -13,3 +13,10 @@ export function parseIds(raw: string | null): number[] {
   }
   return [...ids];
 }
+
+/** A single item id from a URL segment: positive int4 digits only, otherwise null. */
+export function parseItemId(raw: string): number | null {
+  if (!/^\d+$/.test(raw)) return null;
+  const n = Number(raw);
+  return n > 0 && n <= MAX_INT4 ? n : null;
+}

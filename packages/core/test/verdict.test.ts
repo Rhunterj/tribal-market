@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blockOf } from "../src/slots.js";
-import { nowVerdict, rhythmWindows } from "../src/verdict.js";
+import { blockAverages, nowVerdict, rhythmWindows } from "../src/verdict.js";
 
 describe("nowVerdict", () => {
   const base = { daysOfData: 20, hoursListed14d: 300, hoursObserved14d: 336 };
@@ -78,5 +78,34 @@ describe("rhythmWindows", () => {
       b.n[block * 3 + 1] = 0;
     }
     expect(rhythmWindows(b)).toBeNull();
+  });
+});
+
+describe("blockAverages", () => {
+  it("averages the valid slots of each 3-hour block and leaves invalid blocks null", () => {
+    const ratioSum = Array<number>(168).fill(0);
+    const n = Array<number>(168).fill(0);
+    // block 0: three valid slots averaging (1.0 + 1.2 + 1.4) / 3 = 1.2
+    [1.0, 1.2, 1.4].forEach((ratio, i) => {
+      n[i] = 4;
+      ratioSum[i] = 4 * ratio;
+    });
+    // block 1: two valid slots (enough) and one under-sampled slot that must be ignored
+    n[3] = 3;
+    ratioSum[3] = 3 * 0.8;
+    n[4] = 5;
+    ratioSum[4] = 5 * 1.0;
+    n[5] = 2;
+    ratioSum[5] = 2 * 9;
+    // block 2: only one valid slot, so the block is invalid
+    n[6] = 4;
+    ratioSum[6] = 4 * 1.1;
+
+    const avg = blockAverages(ratioSum, n);
+    expect(avg).toHaveLength(56);
+    expect(avg[0]).toBeCloseTo(1.2, 10);
+    expect(avg[1]).toBeCloseTo(0.9, 10);
+    expect(avg[2]).toBeNull();
+    expect(avg[3]).toBeNull();
   });
 });

@@ -1,0 +1,5 @@
+.badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 4px; border: 1px solid; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; white-space: nowrap; }
+.good { color: #6fdc8c; border-color: #2f7a45; background: #12261a; }
+.bad { color: #ff8a80; border-color: #8a3a35; background: #2a1514; }
+.normal { color: #c9ced6; border-color: #4a515c; background: #1d2128; }
+.insufficient { color: #8b93a0; border-color: #343a44; border-style: dashed; background: transparent; }

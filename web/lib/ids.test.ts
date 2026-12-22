@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_IDS, parseIds } from "./ids";
+import { MAX_IDS, parseIds, parseItemId } from "./ids";
 
 describe("parseIds", () => {
   it("parses valid ids", () => expect(parseIds("1, 2,3")).toEqual([1, 2, 3]));
@@ -13,4 +13,11 @@ describe("parseIds", () => {
     expect(ids.slice(0, 3)).toEqual([1, 2, 3]);
   });
   it("handles null", () => expect(parseIds(null)).toEqual([]));
+});
+
+describe("parseItemId", () => {
+  it("accepts a positive int4", () => expect(parseItemId("13468")).toBe(13468));
+  it.each([["abc"], ["12abc"], ["-5"], ["0"], ["1.5"], [""], ["2147483648"], ["99999999999999999999"]])("rejects %s", (raw) =>
+    expect(parseItemId(raw)).toBeNull(),
+  );
 });

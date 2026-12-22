@@ -1,0 +1,10 @@
+.list { list-style: none; margin: 0; padding: 0; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 0.75rem; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+.name { font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.name:hover { text-decoration: underline; }
+.price, .pct { color: var(--muted); font-size: 0.875rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) {
+  .row { grid-template-columns: 1fr auto; row-gap: 0.15rem; }
+  .price, .pct { grid-column: 1; }
+  .row > :last-child { grid-column: 2; grid-row: 1 / span 2; }
+}

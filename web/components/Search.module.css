@@ -1,0 +1,3 @@
+.input { width: 100%; padding: 0.6rem 0.75rem; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.note { color: var(--muted); font-size: 0.875rem; }

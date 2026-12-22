@@ -1,0 +1,9 @@
+.figure { margin: 0; }
+.caption { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.35rem; }
+.grid { display: grid; grid-template-columns: 2.5rem repeat(8, minmax(0, 1fr)); gap: 3px; max-width: 560px; }
+.rowGroup { display: contents; }
+.head { color: var(--muted); font-size: 0.6875rem; text-align: center; align-self: center; }
+.cell { height: 1.6rem; border-radius: 3px; }
+.blank { background: repeating-linear-gradient(45deg, transparent 0 4px, var(--line) 4px 5px); border: 1px solid var(--line); box-sizing: border-box; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-top: 0.5rem; font-size: 0.75rem; color: var(--muted); }
+.swatch { width: 1.1rem; height: 0.8rem; border-radius: 2px; display: inline-block; }

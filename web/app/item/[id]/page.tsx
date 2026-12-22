@@ -1,0 +1,84 @@
+import { notFound } from "next/navigation";
+import Link from "next/link";
+import { CONFIG, rhythmWindows } from "@wowah/core";
+import { getHouseInfo, getItemDetail } from "@wowah/core/db";
+import PriceChart, { type ChartPoint } from "@/components/PriceChart";
+import RhythmHeatmap from "@/components/RhythmHeatmap";
+import VerdictBadge from "@/components/VerdictBadge";
+import WatchButton from "@/components/WatchButton";
+import { withDayGaps } from "@/lib/daily";
+import { db, houseId } from "@/lib/db";
+import { parseItemId } from "@/lib/ids";
+import { toRow } from "@/lib/rows";
+import { collectingNote, dayLabel, hourLabel, itemName, qualityColor, rhythmSentence, verdictLine } from "@/lib/text";
+
+export const dynamic = "force-dynamic";
+
+export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
+  const id = parseItemId((await params).id);
+  if (id === null) notFound();
+
+  const now = new Date();
+  const [detail, house] = await Promise.all([getItemDetail(db(), houseId(), id, now), getHouseInfo(db(), houseId(), now)]);
+  if (!detail) notFound();
+
+  const { summary, rhythm } = detail;
+  const row = toRow(summary, house.hoursObserved14d);
+  const windows = rhythm ? rhythmWindows({ ...rhythm, weeksOfData: house.weeksOfData }) : null;
+
+  // Hours before the first recorded listing are not "gaps", just time before collection began.
+  const firstListed = detail.hourly.findIndex((h) => h.market !== null || h.low !== null || h.qty !== null);
+  const hourly: ChartPoint[] =
+    firstListed === -1
+      ? []
+      : detail.hourly.slice(firstListed).map((h) => ({ tick: hourLabel(h.t), label: hourLabel(h.t), line: h.market, lower: h.low, upper: null, qty: h.qty }));
+  const daily: ChartPoint[] = withDayGaps(detail.daily).map(({ day, point }) => ({
+    tick: dayLabel(day),
+    label: dayLabel(day),
+    line: point?.typical ?? null,
+    lower: point?.low ?? null,
+    upper: point?.high ?? null,
+    qty: point?.avgQty ?? null,
+  }));
+  const thin = row.verdict === "insufficient" || house.weeksOfData < CONFIG.rhythmMinWeeks;
+
+  return (
+    <main className="page">
+      <header>
+        <Link href="/" className="brand">
+          WowAH
+        </Link>
+        <span className="muted">Horde auction house</span>
+      </header>
+
+      <div className="itemHead">
+        <h1 style={{ color: qualityColor(summary.quality) }}>{itemName(summary)}</h1>
+        <WatchButton id={id} />
+      </div>
+      <div className="verdictRow">
+        <span>{verdictLine(row.latestMarket, row.pct)}</span>
+        <VerdictBadge verdict={row.verdict} />
+      </div>
+      <p>{rhythmSentence(windows)}</p>
+      <p className="muted">Prices are listings, not completed sales. Times are EU server time.</p>
+      {thin && <p className="muted">{collectingNote(house.firstHour)}</p>}
+
+      <h2>Price, last {CONFIG.hourlyRetentionDays} days, hourly</h2>
+      {hourly.length > 0 ? (
+        <PriceChart points={hourly} kind="hourly" caption="Listed at (line), lowest buyout (faint line), quantity (bars)" />
+      ) : (
+        <p className="muted">No listings recorded for this item yet.</p>
+      )}
+
+      <h2>Daily history</h2>
+      {daily.length > 0 ? (
+        <PriceChart points={daily} kind="daily" caption="Typical price (line) with the day's low to high (band), average quantity (bars)" />
+      ) : (
+        <p className="muted">No completed days yet.</p>
+      )}
+
+      <h2>Weekly pattern</h2>
+      <RhythmHeatmap rhythm={rhythm} />
+    </main>
+  );
+}

@@ -33,6 +33,22 @@ const SLOTS_PER_BLOCK = 3;
 const MIN_VALID_SLOTS_PER_BLOCK = 2;
 const MIN_VALID_BLOCKS = 28;
 
+/** Average ratio to norm of each of the 56 three-hour blocks; null where fewer than 2 of its slots have enough samples. */
+export function blockAverages(ratioSum: number[], n: number[]): (number | null)[] {
+  return Array.from({ length: 168 / SLOTS_PER_BLOCK }, (_, block) => {
+    let sum = 0;
+    let valid = 0;
+    for (let slot = block * SLOTS_PER_BLOCK; slot < (block + 1) * SLOTS_PER_BLOCK; slot++) {
+      const count = n[slot] ?? 0;
+      if (count >= CONFIG.rhythmMinSamples) {
+        sum += (ratioSum[slot] ?? 0) / count;
+        valid++;
+      }
+    }
+    return valid < MIN_VALID_SLOTS_PER_BLOCK ? null : sum / valid;
+  });
+}
+
 export function rhythmWindows(r: {
   ratioSum: number[];
   n: number[];
@@ -46,19 +62,9 @@ export function rhythmWindows(r: {
   let worstValue = Infinity;
   let validBlocks = 0;
 
-  for (let block = 0; block < 168 / SLOTS_PER_BLOCK; block++) {
-    let sum = 0;
-    let valid = 0;
-    for (let slot = block * SLOTS_PER_BLOCK; slot < (block + 1) * SLOTS_PER_BLOCK; slot++) {
-      const n = r.n[slot] ?? 0;
-      if (n >= CONFIG.rhythmMinSamples) {
-        sum += (r.ratioSum[slot] ?? 0) / n;
-        valid++;
-      }
-    }
-    if (valid < MIN_VALID_SLOTS_PER_BLOCK) continue;
+  blockAverages(r.ratioSum, r.n).forEach((value, block) => {
+    if (value === null) return;
     validBlocks++;
-    const value = sum / valid;
     if (value > bestValue) {
       bestValue = value;
       best = block;
@@ -67,7 +73,7 @@ export function rhythmWindows(r: {
       worstValue = value;
       worst = block;
     }
-  }
+  });
 
   if (validBlocks < MIN_VALID_BLOCKS) return null;
   const spread = bestValue - worstValue;
