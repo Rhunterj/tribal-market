@@ -73,7 +73,7 @@ describe("getCrafts", () => {
     const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
     for (const c of crafts) {
       expect(c.sell).toEqual({ missing: "history" });
-      if (c.name === "Profitable") expect(c.buy).toEqual({ missing: "history" }); // the other has no auction-sourced ingredient
+      expect(c.buy).toEqual(c.name === "Profitable" ? { missing: "history" } : { missing: "pattern" }); // "Unpriceable" has no auction-sourced ingredient
       for (const i of c.ingredients.filter((x) => x.source === "auction")) expect(i.buy).toEqual({ missing: "history" });
     }
   });
@@ -95,6 +95,18 @@ describe("getCrafts", () => {
     expect(good.buy).toEqual({ block: 9 });
     expect(good.ingredients.map((i) => i.buy)).toEqual([{ block: 9 }, { missing: "pattern" }]);
     expect(crafts[1]!.ingredients[0]!.buy).toEqual({ missing: "pattern" }); // Mystery has no rhythm row, enough weeks
+  });
+
+  it("runs at most four queries however many recipes there are, and returns what an unwrapped db returns", async () => {
+    const db = await fixture(2);
+    const extra = Array.from({ length: 6 }, (_, k) => ({ id: 10 + k, professionId: 171, professionName: "Alchemy", name: `Extra ${k}`, craftedItemId: 2454, craftedQuantity: 1, reagents: [{ itemId: 2449, quantity: k + 1 }, { itemId: 3371, quantity: 1 }] }));
+    await saveRecipes(db, extra, [], NOW);
+    let queries = 0;
+    const counting: Db = { query: (sql, params) => (queries++, db.query(sql, params)), tx: (fn) => db.tx(fn) };
+    const counted = await getCrafts(counting, HOUSE, [171], NOW);
+    expect(counted.crafts).toHaveLength(8);
+    expect(queries).toBeLessThanOrEqual(4);
+    expect(counted).toEqual(await getCrafts(db, HOUSE, [171], NOW));
   });
 
   it("gives no profit for a stale house", async () => {

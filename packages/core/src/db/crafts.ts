@@ -11,9 +11,11 @@ export async function listProfessions(db: Db): Promise<{ id: number; name: strin
   return rows;
 }
 
-type RecipeRow = { id: number; profession_id: number; name: string; crafted_item_id: number; crafted_quantity: number };
-type ReagentRow = { recipe_id: number; item_id: number; quantity: number };
+type RecipeRow = { id: number; profession_id: number; name: string; crafted_item_id: number; crafted_quantity: number; reagents: { itemId: number; quantity: number }[] };
 type ItemRow = { id: number; name: string | null; quality: number | null; vendor_price: number | null; latest_market: number | null; latest_low: number | null; latest_at: Date | null };
+
+const ITEM_IDS_OF_RECIPES = `SELECT crafted_item_id AS id FROM recipe WHERE id = ANY($1::int[])
+  UNION SELECT item_id FROM recipe_reagent WHERE recipe_id = ANY($1::int[])`;
 
 /** Recipes of the given professions priced against the house's latest state. Four queries however many recipes there are. */
 export async function getCrafts(db: Db, houseId: number, professionIds: number[], now: Date): Promise<{ crafts: Craft[]; house: HouseInfo }> {
@@ -22,32 +24,31 @@ export async function getCrafts(db: Db, houseId: number, professionIds: number[]
 
   const recipes = (
     await db.query<RecipeRow>(
-      "SELECT id, profession_id, name, crafted_item_id, crafted_quantity FROM recipe WHERE profession_id = ANY($1::int[]) ORDER BY id",
+      `SELECT r.id, r.profession_id, r.name, r.crafted_item_id, r.crafted_quantity,
+              COALESCE((SELECT jsonb_agg(jsonb_build_object('itemId', g.item_id, 'quantity', g.quantity) ORDER BY g.item_id)
+                          FROM recipe_reagent g WHERE g.recipe_id = r.id), '[]'::jsonb) AS reagents
+         FROM recipe r WHERE r.profession_id = ANY($1::int[]) ORDER BY r.id`,
       [professionIds],
     )
   ).rows;
   if (recipes.length === 0) return { crafts: [], house };
 
   const recipeIds = recipes.map((r) => r.id);
-  const [reagentRows, itemRows] = await Promise.all([
-    db.query<ReagentRow>("SELECT recipe_id, item_id, quantity FROM recipe_reagent WHERE recipe_id = ANY($1::int[]) ORDER BY recipe_id, item_id", [recipeIds]),
+  const itemIds = [...new Set(recipes.flatMap((r) => [r.crafted_item_id, ...r.reagents.map((g) => g.itemId)]))];
+  const [itemRows, rhythmRows] = await Promise.all([
     db.query<ItemRow>(
-      `WITH ids AS (
-         SELECT crafted_item_id AS id FROM recipe WHERE id = ANY($1::int[])
-         UNION SELECT item_id FROM recipe_reagent WHERE recipe_id = ANY($1::int[])
-       )
+      `WITH ids AS (${ITEM_IDS_OF_RECIPES})
        SELECT ids.id, i.name, i.quality, i.vendor_price, s.latest_market, s.latest_low, s.latest_at
          FROM ids
          LEFT JOIN item i ON i.id = ids.id
          LEFT JOIN item_state s ON s.item_id = ids.id AND s.house_id = $2`,
       [recipeIds, houseId],
     ),
+    db.query<{ item_id: number; ratio_sum: number[]; n: number[] }>(
+      `SELECT item_id, ratio_sum, n FROM rhythm WHERE house_id = $2 AND item_id IN (${ITEM_IDS_OF_RECIPES})`,
+      [recipeIds, houseId],
+    ),
   ]);
-  const itemIds = itemRows.rows.map((r) => r.id);
-  const rhythmRows = await db.query<{ item_id: number; ratio_sum: number[]; n: number[] }>(
-    "SELECT item_id, ratio_sum, n FROM rhythm WHERE house_id = $1 AND item_id = ANY($2::int[])",
-    [houseId, itemIds],
-  );
 
   const items = new Map<number, CraftItemState>(
     itemRows.rows.map((r) => [
@@ -64,17 +65,10 @@ export async function getCrafts(db: Db, houseId: number, professionIds: number[]
   }
   for (const id of itemIds) if (!timings.has(id)) timings.set(id, { best: missing, worst: missing });
 
-  const reagents = new Map<number, { itemId: number; quantity: number }[]>();
-  for (const r of reagentRows.rows) {
-    const list = reagents.get(r.recipe_id) ?? [];
-    list.push({ itemId: r.item_id, quantity: r.quantity });
-    reagents.set(r.recipe_id, list);
-  }
-
   const stale = isHouseStale(house.dataHour, now);
   const crafts = recipes.map((r) =>
     priceCraft({
-      recipe: { id: r.id, professionId: r.profession_id, name: r.name, craftedItemId: r.crafted_item_id, craftedQuantity: r.crafted_quantity, reagents: reagents.get(r.id) ?? [] },
+      recipe: { id: r.id, professionId: r.profession_id, name: r.name, craftedItemId: r.crafted_item_id, craftedQuantity: r.crafted_quantity, reagents: r.reagents },
       items,
       timings,
       listedAnchor: house.stateHour,
