@@ -30,8 +30,11 @@ local function ensureHook()
   pcall(function()
     local db = Auctionator.Database
     if db == hookedDatabase or type(db) ~= "table" or type(db.SetPrice) ~= "function" or type(hooksecurefunc) ~= "function" then return end
+    -- Runs inside Auctionator's scan: nothing here may raise into it.
     hooksecurefunc(db, "SetPrice", function(_, dbKey)
-      if type(dbKey) == "string" then seenAt[dbKey] = now() end
+      pcall(function()
+        if type(dbKey) == "string" then seenAt[dbKey] = now() end
+      end)
     end)
     hookedDatabase = db
   end)
