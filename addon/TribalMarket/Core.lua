@@ -16,30 +16,39 @@ local function playerFaction()
   return nil
 end
 
--- The player's own Auctionator scans. Auctionator may load after us, so it is looked up at PLAYER_LOGIN and on each use.
--- Its price for an item is the lowest buyout seen in the player's last scan; lastScanAt (this session only) is when
--- Auctionator last told us its price database changed.
+-- The player's own Auctionator scans. Auctionator's price for an item is the lowest buyout it last recorded for it.
+-- Auctionator's database persists across sessions and a search or browse batch only rewrites the items in it, so
+-- "a scan happened" says nothing about one item: we hook the database's price write and remember, per database key
+-- (the plain item id), when this session last saw Auctionator record a price for it. Prices written before the hook
+-- get no time and are never presented as a scan. (SetPrice(self, dbKey, buyoutPrice, available), Auctionator 360.)
 local CALLER_ID = "TribalMarket"
-local lastScanAt = nil
+local seenAt = {}
+local hookedDatabase = nil
 
-local function registerForScans()
+-- Hooks the current Auctionator.Database once (again if Auctionator replaces it). Cheap to call; any failure leaves it unhooked.
+local function ensureHook()
   pcall(function()
-    local v1 = Auctionator.API.v1
-    if type(v1.RegisterForDBUpdate) ~= "function" then return end
-    v1.RegisterForDBUpdate(CALLER_ID, function() lastScanAt = now() end)
+    local db = Auctionator.Database
+    if db == hookedDatabase or type(db) ~= "table" or type(db.SetPrice) ~= "function" or type(hooksecurefunc) ~= "function" then return end
+    hooksecurefunc(db, "SetPrice", function(_, dbKey)
+      if type(dbKey) == "string" then seenAt[dbKey] = now() end
+    end)
+    hookedDatabase = db
   end)
 end
 
--- { price, at } when a scan happened this session and Auctionator has a positive price for the item seen today; else nil.
+-- { price, at } when Auctionator has a positive price for the item, last seen today, and we saw it recorded this session; else nil.
 local function scanFor(itemId)
-  if not lastScanAt then return nil end
+  ensureHook()
+  local at = seenAt[tostring(itemId)]
+  if not at then return nil end
   local ok, price, age = pcall(function()
     local v1 = Auctionator.API.v1
     if type(v1.GetAuctionPriceByItemID) ~= "function" or type(v1.GetAuctionAgeByItemID) ~= "function" then return nil end
     return v1.GetAuctionPriceByItemID(CALLER_ID, itemId), v1.GetAuctionAgeByItemID(CALLER_ID, itemId)
   end)
   if ok and type(price) == "number" and price > 0 and age == 0 then
-    return { price = price, at = lastScanAt }
+    return { price = price, at = at }
   end
   return nil
 end
@@ -49,7 +58,7 @@ if CreateFrame then
   if ok and type(frame) == "table" and frame.RegisterEvent and frame.SetScript then
     frame:RegisterEvent("PLAYER_LOGIN")
     frame:SetScript("OnEvent", function(self, event)
-      if event == "PLAYER_LOGIN" then registerForScans() end
+      if event == "PLAYER_LOGIN" then ensureHook() end
     end)
   end
 end

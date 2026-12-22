@@ -177,7 +177,7 @@ describe("Lines with the player's own scan", () => {
   const ITEM = "[13468] = { m = 842000, n = 713000, nl = 690000, b = 54, w = 9 }";
   const withScan = (dataExpr: string, scan: string, id = 13468, faction = "nil") =>
     run(`return TribalMarket_Format.Lines(${dataExpr}, ${id}, ${NOW}, ${faction}, ${scan})`);
-  const scanAt = (price: number, at = SNAP + 1) => `{ price = ${price}, at = ${at} }`;
+  const scanAt = (price: number, at = SNAP + 3601) => `{ price = ${price}, at = ${at} }`;
 
   it("compares the scan price with nl and marks the line", () => {
     // 690000 * 1.18 = 814200 -> +18%
@@ -185,6 +185,14 @@ describe("Lines with the player's own scan", () => {
       "AH: 81g 42s  (+18% vs norm)  good time to sell  · your scan",
       "Peaks Sun 18-21, dips Tue 03-06  · data 3h old",
     ]);
+  });
+
+  it("floors a fractional scan price", () => {
+    expect(withScan(fresh(ITEM), scanAt(814200.9))[0]).toBe("AH: 81g 42s  (+18% vs norm)  good time to sell  · your scan");
+  });
+
+  it("qualifies from one second past the snapshot's hour bucket", () => {
+    expect(withScan(fresh(ITEM), scanAt(814200, SNAP + 3601))[0]).toContain("· your scan");
   });
 
   it("judges bad and normal with the same thresholds", () => {
@@ -209,10 +217,14 @@ describe("Lines with the player's own scan", () => {
     ["no scan", "nil"],
     ["a scan not newer than the snapshot", scanAt(814200, SNAP)],
     ["a scan older than the snapshot", scanAt(814200, SNAP - 60)],
+    ["a scan within the snapshot's hour bucket (exactly +3600 s)", scanAt(814200, SNAP + 3600)],
+    ["an infinite price", "{ price = math.huge, at = " + (SNAP + 3601) + " }"],
+    ["a NaN price", "{ price = 0/0, at = " + (SNAP + 3601) + " }"],
+    ["a price that floors to zero", scanAt(0.5)],
     ["a zero price", scanAt(0)],
     ["a negative price", scanAt(-5)],
-    ["a non-numeric price", '{ price = "814200", at = ' + (SNAP + 1) + " }"],
-    ["no price", `{ at = ${SNAP + 1} }`],
+    ["a non-numeric price", '{ price = "814200", at = ' + (SNAP + 3601) + " }"],
+    ["no price", `{ at = ${SNAP + 3601} }`],
     ["no time", "{ price = 814200 }"],
     ["a non-table scan", "814200"],
   ])("falls back to the snapshot price with %s", (_name, scan) => {
@@ -229,8 +241,8 @@ describe("Lines with the player's own scan", () => {
 
   it("uses generatedAt as the snapshot time when snapshotAt is missing", () => {
     const data = `{ generatedAt = ${NOW - 3600}, good = 0.10, bad = -0.10, staleHours = 24, items = { ${ITEM} } }`;
-    expect(withScan(data, scanAt(814200, NOW - 3600 + 1))[0]).toContain("· your scan");
-    expect(withScan(data, scanAt(814200, NOW - 3600))[0]).not.toContain("your scan");
+    expect(withScan(data, scanAt(814200, NOW - 3600 + 3601))[0]).toContain("· your scan");
+    expect(withScan(data, scanAt(814200, NOW - 3600 + 3600))[0]).not.toContain("your scan");
   });
 
   it("still shows the stale line, nothing for other factions or missing items", () => {

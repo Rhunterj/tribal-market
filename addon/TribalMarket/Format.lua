@@ -123,7 +123,7 @@ end
 -- Tooltip lines for an item: line1, line2 (or the single stale line), or nil when there is nothing to say.
 -- playerFaction (UnitFactionGroup("player"), may be nil): nothing is said to a character of another faction.
 -- scan (optional): { price = lowest buyout in copper from the player's own Auctionator scan, at = Unix seconds of that scan }.
--- It replaces the snapshot price only when it is newer than the snapshot and the item has a lowest-buyout norm (nl), so
+-- It replaces the snapshot price only when it is more than an hour newer than the snapshot time and the item has a lowest-buyout norm (nl), so
 -- a lowest buyout is only ever compared with the median of lowest buyouts. Otherwise the output is the same as without it.
 function TribalMarket_Format.Lines(data, itemId, nowSeconds, playerFaction, scan)
   if type(data) ~= "table" or type(data.items) ~= "table" then return nil end
@@ -142,9 +142,14 @@ function TribalMarket_Format.Lines(data, itemId, nowSeconds, playerFaction, scan
   local good = isNumber(data.good) and data.good or DEFAULT_GOOD
   local bad = isNumber(data.bad) and data.bad or DEFAULT_BAD
   local price, norm, suffix = item.m, item.n, ""
-  if type(scan) == "table" and isNumber(item.nl) and item.nl > 0 and isNumber(scan.price) and scan.price > 0
-    and isNumber(scan.at) and scan.at > dataTime then
-    price, norm, suffix = scan.price, item.nl, "  · your scan"
+  -- The snapshot time is the start of its hour bucket; the snapshot itself can be up to an hour later, so only a scan
+  -- more than an hour after it is certainly newer.
+  if type(scan) == "table" and isNumber(item.nl) and item.nl > 0 and isNumber(scan.price) and scan.price < math.huge
+    and isNumber(scan.at) and scan.at > dataTime + 3600 then
+    local scanPrice = math.floor(scan.price)
+    if scanPrice > 0 then
+      price, norm, suffix = scanPrice, item.nl, "  · your scan"
+    end
   end
   local verdict = "normal"
   if atLeast(price, norm, good) then
