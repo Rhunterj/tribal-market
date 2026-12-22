@@ -1,17 +1,17 @@
 <#
 .SYNOPSIS
-  Installs the WowAH addon and downloads fresh auction price data into it.
+  Installs the Tribal Market addon and downloads fresh auction price data into it.
 .DESCRIPTION
-  Copies addon\WowAH (except Data.lua) into <WowPath>\Interface\AddOns\WowAH, downloads -Url to Data.lua.tmp and,
+  Copies addon\TribalMarket (except Data.lua) into <WowPath>\Interface\AddOns\TribalMarket, downloads -Url to Data.lua.tmp and,
   only if it looks like a complete data file, renames it over Data.lua. On any failure the previous Data.lua stays.
-  The URL is remembered in %LOCALAPPDATA%\WowAH\config.json after the first successful run. It must be https://
+  The URL is remembered in %LOCALAPPDATA%\TribalMarket\config.json after the first successful run. It must be https://
   (http:// only for localhost or 127.0.0.1): the game executes the downloaded file.
   -Register adds a scheduled task that syncs at logon and then every hour while the network is up, retrying a
   failed start. The task runs this script from this checkout, so it also reinstalls the addon files found here.
 .EXAMPLE
-  .\Sync-WowAH.ps1 -Url https://example.com/api/addon-data
+  .\Sync-TribalMarket.ps1 -Url https://example.com/api/addon-data
 .EXAMPLE
-  .\Sync-WowAH.ps1 -Register      # sync at logon and every hour
+  .\Sync-TribalMarket.ps1 -Register      # sync at logon and every hour
 #>
 [CmdletBinding()]
 param(
@@ -19,18 +19,18 @@ param(
   [string]$WowPath = 'C:\Program Files (x86)\World of Warcraft\_forever_',
   [switch]$Register,
   [switch]$Unregister,
-  [string]$ConfigPath = (Join-Path $env:LOCALAPPDATA 'WowAH\config.json')
+  [string]$ConfigPath = (Join-Path $env:LOCALAPPDATA 'TribalMarket\config.json')
 )
 
 $ErrorActionPreference = 'Stop'
-$TaskName = 'WowAH sync'
+$TaskName = 'Tribal Market sync'
 # A trailing backslash (tab completion adds one) would escape the closing quote in the task's arguments.
 $WowPath = $WowPath.TrimEnd('\')
 if ($WowPath -match '^[A-Za-z]:$') { $WowPath += '\.' }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 function Fail([string]$Message) {
-  [Console]::Error.WriteLine("WowAH sync failed: $Message")
+  [Console]::Error.WriteLine("Tribal Market sync failed: $Message")
   exit 1
 }
 
@@ -62,9 +62,9 @@ if (-not (Test-Path -LiteralPath $WowPath -PathType Container)) {
   Fail "the WoW folder '$WowPath' does not exist. Pass the right folder with -WowPath."
 }
 
-$source = Join-Path $PSScriptRoot '..\addon\WowAH'
-if (-not (Test-Path -LiteralPath (Join-Path $source 'WowAH.toc'))) { Fail "addon source not found at $source." }
-$target = Join-Path $WowPath 'Interface\AddOns\WowAH'
+$source = Join-Path $PSScriptRoot '..\addon\TribalMarket'
+if (-not (Test-Path -LiteralPath (Join-Path $source 'TribalMarket.toc'))) { Fail "addon source not found at $source." }
+$target = Join-Path $WowPath 'Interface\AddOns\TribalMarket'
 $data = Join-Path $target 'Data.lua'
 $temp = Join-Path $target 'Data.lua.tmp'
 
@@ -88,8 +88,8 @@ try {
   }
 
   $text = [System.Text.Encoding]::UTF8.GetString([System.IO.File]::ReadAllBytes($temp))
-  if (-not $text.StartsWith('WowAH_Data = {', [System.StringComparison]::Ordinal) -or -not $text.TrimEnd().EndsWith('}')) {
-    Fail "the response from $Url is not a complete WowAH data file; kept the previous Data.lua."
+  if (-not $text.StartsWith('TribalMarket_Data = {', [System.StringComparison]::Ordinal) -or -not $text.TrimEnd().EndsWith('}')) {
+    Fail "the response from $Url is not a complete Tribal Market data file; kept the previous Data.lua."
   }
 
   [System.IO.File]::Replace($temp, $data, [NullString]::Value)
@@ -123,7 +123,7 @@ if ($Register) {
     )
     $settings = New-ScheduledTaskSettingsSet -RunOnlyIfNetworkAvailable -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 5) `
       -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
-    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings -Description 'Downloads fresh WowAH auction data at logon and every hour.' -Force | Out-Null
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings -Description 'Downloads fresh Tribal Market auction data at logon and every hour.' -Force | Out-Null
     Write-Host "Registered scheduled task '$TaskName' (runs at logon and every hour)."
   } catch {
     Fail "could not register scheduled task: $($_.Exception.Message)"

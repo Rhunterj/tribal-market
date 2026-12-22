@@ -1,4 +1,4 @@
-import { applySchema, pgDb, tableSizes } from "@wowah/core/db";
+import { applySchema, pgDb, tableSizes } from "@tribal-market/core/db";
 import { createApi } from "./blizzard.js";
 import { collectOnce } from "./collect.js";
 import { describeError } from "./errors.js";

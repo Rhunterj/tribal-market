@@ -1,4 +1,4 @@
-import { blockLabel, CONFIG } from "@wowah/core";
+import { blockLabel, CONFIG } from "@tribal-market/core";
 import { formatPct } from "./format";
 
 const SCALE = 0.25; // ±25% against the norm is the full colour

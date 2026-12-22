@@ -1,4 +1,4 @@
-import { blockLabel, CONFIG, isHouseStale, type NowVerdict } from "@wowah/core";
+import { blockLabel, CONFIG, isHouseStale, type NowVerdict } from "@tribal-market/core";
 import { formatMoney, formatPct } from "./format";
 
 /** Badge copy. A stale house shows no badge at all. */

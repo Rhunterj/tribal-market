@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { lua, lauxlib, lualib, to_jsstring, to_luastring } from "fengari";
 
 const dir = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(join(dir, "../WowAH/Format.lua"), "utf8");
+const source = readFileSync(join(dir, "../TribalMarket/Format.lua"), "utf8");
 
 /** Loads Format.lua into a fresh Lua state and evaluates `chunk` (Lua statements ending in `return ...`). */
 function run(chunk: string): Array<string | number | boolean | undefined> {
@@ -27,7 +27,7 @@ function run(chunk: string): Array<string | number | boolean | undefined> {
 
 const NOW = 1798000000;
 const header = (snapshotAt: number) => `generatedAt = ${NOW}, snapshotAt = ${snapshotAt}, houseId = 113, good = 0.10, bad = -0.10, staleHours = 24`;
-const lines = (dataExpr: string, id: number) => run(`return WowAH_Format.Lines(${dataExpr}, ${id}, ${NOW})`);
+const lines = (dataExpr: string, id: number) => run(`return TribalMarket_Format.Lines(${dataExpr}, ${id}, ${NOW})`);
 
 const fresh = (items: string) => `{ ${header(NOW - 3 * 3600)}, items = { ${items} } }`;
 
@@ -40,7 +40,7 @@ describe("Money", () => {
     [10005, "1g"],
     [0, "0c"],
   ])("formats %i as %s", (copper, text) => {
-    expect(run(`return WowAH_Format.Money(${copper})`)).toEqual([text]);
+    expect(run(`return TribalMarket_Format.Money(${copper})`)).toEqual([text]);
   });
 });
 
@@ -52,7 +52,7 @@ describe("Age", () => {
     [3 * 3600 + 59, "3h old"],
     [49 * 3600, "2d old"],
   ])("%i seconds is %s", (seconds, text) => {
-    expect(run(`return WowAH_Format.Age(${NOW}, ${NOW - seconds})`)).toEqual([text]);
+    expect(run(`return TribalMarket_Format.Age(${NOW}, ${NOW - seconds})`)).toEqual([text]);
   });
 });
 
@@ -63,11 +63,11 @@ describe("BlockLabel", () => {
     [0, "Mon 00-03"],
     [55, "Sun 21-24"],
   ])("block %i is %s", (block, text) => {
-    expect(run(`return WowAH_Format.BlockLabel(${block})`)).toEqual([text]);
+    expect(run(`return TribalMarket_Format.BlockLabel(${block})`)).toEqual([text]);
   });
 
   it.each(["-1", "56", "1.5", "nil", '"x"'])("returns nil for %s", (block) => {
-    expect(run(`return WowAH_Format.BlockLabel(${block})`)).toEqual([undefined]);
+    expect(run(`return TribalMarket_Format.BlockLabel(${block})`)).toEqual([undefined]);
   });
 });
 
@@ -154,7 +154,7 @@ describe("Lines", () => {
 
 describe("faction", () => {
   const horde = (items: string) => `{ ${header(NOW - 3 * 3600)}, faction = "Horde", items = { ${items} } }`;
-  const linesAs = (dataExpr: string, id: number, faction: string) => run(`return WowAH_Format.Lines(${dataExpr}, ${id}, ${NOW}, ${faction})`);
+  const linesAs = (dataExpr: string, id: number, faction: string) => run(`return TribalMarket_Format.Lines(${dataExpr}, ${id}, ${NOW}, ${faction})`);
 
   it("adds nothing for a character of another faction", () => {
     expect(linesAs(horde("[1] = { m = 1200, n = 1000 }"), 1, '"Alliance"')).toEqual([undefined]);
@@ -173,21 +173,21 @@ describe("faction", () => {
 });
 
 describe("Status", () => {
-  const status = (dataExpr: string, faction = "nil") => run(`return WowAH_Format.Status(${dataExpr}, ${NOW}, ${faction})`);
+  const status = (dataExpr: string, faction = "nil") => run(`return TribalMarket_Format.Status(${dataExpr}, ${NOW}, ${faction})`);
 
   it("gives item count and data age", () => {
     expect(status(`{ ${header(NOW - 3 * 3600)}, faction = "Horde", items = { [1] = { m = 1, n = 1 }, [2] = { m = 1, n = 1 } } }`, '"Horde"')).toEqual([
-      "WowAH: 2 items, data 3h old",
+      "Tribal Market: 2 items, data 3h old",
     ]);
   });
 
   it("says which faction the data is for on a character of another faction", () => {
-    expect(status(`{ ${header(NOW)}, faction = "Horde", items = {} }`, '"Alliance"')).toEqual(["WowAH: data is for Horde characters."]);
+    expect(status(`{ ${header(NOW)}, faction = "Horde", items = {} }`, '"Alliance"')).toEqual(["Tribal Market: data is for Horde characters."]);
   });
 
   it("says there is no data yet without a data table", () => {
-    expect(status("nil")).toEqual(["WowAH: no data yet. Run the sync script."]);
-    expect(status(`{ ${header(NOW)} }`)).toEqual(["WowAH: no data yet. Run the sync script."]);
+    expect(status("nil")).toEqual(["Tribal Market: no data yet. Run the sync script."]);
+    expect(status(`{ ${header(NOW)} }`)).toEqual(["Tribal Market: no data yet. Run the sync script."]);
   });
 });
 

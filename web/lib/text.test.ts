@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { NowVerdict } from "@wowah/core";
+import type { NowVerdict } from "@tribal-market/core";
 import { ageText, chartSummary, collectingNote, coverageText, dayLabel, hourLabel, historyText, itemName, priceText, qualityColor, rhythmSentence, staleBanner, VERDICT_BADGE, verdictLine } from "./text";
 
 describe("itemName", () => {

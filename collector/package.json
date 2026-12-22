@@ -1,9 +1,9 @@
 {
-  "name": "@wowah/collector",
+  "name": "@tribal-market/collector",
   "private": true,
   "type": "module",
   "version": "0.0.0",
   "dependencies": {
-    "@wowah/core": "*"
+    "@tribal-market/core": "*"
   }
 }

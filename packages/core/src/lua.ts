@@ -19,7 +19,7 @@ export function renderAddonData(rows: AddonRow[], meta: { generatedAt: number; s
       return `    [${int(r.id)}] = { ${fields.join(", ")} },`;
     });
   return [
-    "WowAH_Data = {",
+    "TribalMarket_Data = {",
     `  generatedAt = ${int(meta.generatedAt)}, snapshotAt = ${int(meta.snapshotAt)}, houseId = ${int(meta.houseId)},${faction}`,
     `  good = ${CONFIG.goodPct}, bad = ${CONFIG.badPct}, staleHours = ${CONFIG.staleHours},`,
     items.length === 0 ? "  items = {}," : ["  items = {", ...items, "  },"].join("\n"),

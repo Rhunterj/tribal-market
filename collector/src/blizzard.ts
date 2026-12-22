@@ -1,4 +1,4 @@
-import type { Kind } from "@wowah/core/db";
+import type { Kind } from "@tribal-market/core/db";
 
 export type Item = { id: number; name: string; quality: number; icon: string | null };
 

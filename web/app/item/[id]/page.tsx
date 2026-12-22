@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { CONFIG, rhythmWindows } from "@wowah/core";
-import { getHouseInfo, getItemDetail } from "@wowah/core/db";
+import { CONFIG, rhythmWindows } from "@tribal-market/core";
+import { getHouseInfo, getItemDetail } from "@tribal-market/core/db";
 import PriceChart, { type ChartPoint } from "@/components/PriceChart";
 import RhythmHeatmap from "@/components/RhythmHeatmap";
 import VerdictBadge from "@/components/VerdictBadge";
@@ -50,7 +50,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
     <main className="page">
       <header>
         <Link href="/" className="brand">
-          WowAH
+          Tribal Market
         </Link>
         <span className="muted">{faction()} auction house</span>
       </header>

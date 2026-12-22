@@ -1,5 +1,5 @@
-import { isHouseStale } from "@wowah/core";
-import { getHouseInfo, getMovers } from "@wowah/core/db";
+import { isHouseStale } from "@tribal-market/core";
+import { getHouseInfo, getMovers } from "@tribal-market/core/db";
 import ItemTable from "@/components/ItemTable";
 import Search from "@/components/Search";
 import Watchlist from "@/components/Watchlist";
@@ -18,7 +18,7 @@ export default async function Home() {
   return (
     <main className="page">
       <header>
-        <span className="brand">WowAH</span>
+        <span className="brand">Tribal Market</span>
         <span className="muted">{faction()} auction house</span>
       </header>
       {banner && (

@@ -1,7 +1,7 @@
--- Pure formatting and verdict logic for WowAH. No WoW API calls, so it can be tested outside the game.
+-- Pure formatting and verdict logic for Tribal Market. No WoW API calls, so it can be tested outside the game.
 -- Written for Lua 5.1 (the game client); also valid in 5.3.
 
-WowAH_Format = {}
+TribalMarket_Format = {}
 
 local DAYS = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }
 local DEFAULT_GOOD = 0.10
@@ -17,7 +17,7 @@ local function round(x)
 end
 
 -- Copper as gold/silver/copper: at most two parts, starting at the largest non-zero unit, zero parts omitted.
-function WowAH_Format.Money(copper)
+function TribalMarket_Format.Money(copper)
   local rest = round(math.abs(copper))
   local units = { { 10000, "g" }, { 100, "s" }, { 1, "c" } }
   local parts = {}
@@ -41,7 +41,7 @@ function WowAH_Format.Money(copper)
 end
 
 -- Block index 0..55 (day * 8 + three-hour block, Monday = 0) as "Sun 18-21"; nil when not a valid block.
-function WowAH_Format.BlockLabel(block)
+function TribalMarket_Format.BlockLabel(block)
   if not isNumber(block) or block ~= math.floor(block) or block < 0 or block > 55 then
     return nil
   end
@@ -62,7 +62,7 @@ local function span(nowSeconds, thenSeconds)
 end
 
 -- Time between two Unix-second timestamps: "45m old", "3h old", "2d old". A negative span counts as zero.
-function WowAH_Format.Age(nowSeconds, thenSeconds)
+function TribalMarket_Format.Age(nowSeconds, thenSeconds)
   return span(nowSeconds, thenSeconds) .. " old"
 end
 
@@ -91,7 +91,7 @@ local function formatPct(m, n)
 end
 
 -- Timestamp the data describes: the snapshot, else the time the file was generated.
-function WowAH_Format.DataTime(data)
+function TribalMarket_Format.DataTime(data)
   if type(data) ~= "table" then return nil end
   if isNumber(data.snapshotAt) then return data.snapshotAt end
   if isNumber(data.generatedAt) then return data.generatedAt end
@@ -100,37 +100,37 @@ end
 
 -- True when the data names a faction and the character is known to be of another one. An older file without
 -- `faction`, or an unknown character faction (nil), is not "other".
-function WowAH_Format.ForOtherFaction(data, playerFaction)
+function TribalMarket_Format.ForOtherFaction(data, playerFaction)
   return type(data) == "table" and type(data.faction) == "string"
     and type(playerFaction) == "string" and playerFaction ~= data.faction
 end
 
-local NO_DATA = "WowAH: no data yet. Run the sync script."
+local NO_DATA = "Tribal Market: no data yet. Run the sync script."
 
--- The /wowah message: item count and data age, which faction the data is for, or that there is none.
-function WowAH_Format.Status(data, nowSeconds, playerFaction)
+-- The /tribalmarket message: item count and data age, which faction the data is for, or that there is none.
+function TribalMarket_Format.Status(data, nowSeconds, playerFaction)
   if type(data) ~= "table" or type(data.items) ~= "table" then return NO_DATA end
-  if WowAH_Format.ForOtherFaction(data, playerFaction) then
-    return "WowAH: data is for " .. data.faction .. " characters."
+  if TribalMarket_Format.ForOtherFaction(data, playerFaction) then
+    return "Tribal Market: data is for " .. data.faction .. " characters."
   end
   local count = 0
   for _ in pairs(data.items) do count = count + 1 end
-  local dataTime = WowAH_Format.DataTime(data)
-  local age = dataTime and WowAH_Format.Age(nowSeconds, dataTime) or "age unknown"
-  return "WowAH: " .. count .. " items, data " .. age
+  local dataTime = TribalMarket_Format.DataTime(data)
+  local age = dataTime and TribalMarket_Format.Age(nowSeconds, dataTime) or "age unknown"
+  return "Tribal Market: " .. count .. " items, data " .. age
 end
 
 -- Tooltip lines for an item: line1, line2 (or the single stale line), or nil when there is nothing to say.
 -- playerFaction (UnitFactionGroup("player"), may be nil): nothing is said to a character of another faction.
-function WowAH_Format.Lines(data, itemId, nowSeconds, playerFaction)
+function TribalMarket_Format.Lines(data, itemId, nowSeconds, playerFaction)
   if type(data) ~= "table" or type(data.items) ~= "table" then return nil end
-  if WowAH_Format.ForOtherFaction(data, playerFaction) then return nil end
+  if TribalMarket_Format.ForOtherFaction(data, playerFaction) then return nil end
   local item = data.items[itemId]
   if type(item) ~= "table" or not isNumber(item.m) or not isNumber(item.n) or item.n <= 0 then return nil end
-  local dataTime = WowAH_Format.DataTime(data)
+  local dataTime = TribalMarket_Format.DataTime(data)
   if dataTime == nil then return nil end
 
-  local age = WowAH_Format.Age(nowSeconds, dataTime)
+  local age = TribalMarket_Format.Age(nowSeconds, dataTime)
   local staleHours = isNumber(data.staleHours) and data.staleHours or DEFAULT_STALE_HOURS
   if nowSeconds - dataTime > staleHours * 3600 then
     return "AH data is " .. age .. ". Run the sync script."
@@ -144,10 +144,10 @@ function WowAH_Format.Lines(data, itemId, nowSeconds, playerFaction)
   elseif atMost(item.m, item.n, bad) then
     verdict = "bad time to sell"
   end
-  local line1 = "AH: " .. WowAH_Format.Money(item.m) .. "  (" .. formatPct(item.m, item.n) .. " vs norm)  " .. verdict
+  local line1 = "AH: " .. TribalMarket_Format.Money(item.m) .. "  (" .. formatPct(item.m, item.n) .. " vs norm)  " .. verdict
 
-  local peak = WowAH_Format.BlockLabel(item.b)
-  local dip = WowAH_Format.BlockLabel(item.w)
+  local peak = TribalMarket_Format.BlockLabel(item.b)
+  local dip = TribalMarket_Format.BlockLabel(item.w)
   local pattern = "No clear weekly pattern"
   if peak and dip then
     pattern = "Peaks " .. peak .. ", dips " .. dip

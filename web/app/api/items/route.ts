@@ -1,4 +1,4 @@
-import { getHouseInfo, getItemStates, searchItems } from "@wowah/core/db";
+import { getHouseInfo, getItemStates, searchItems } from "@tribal-market/core/db";
 import { db, houseId } from "@/lib/db";
 import { parseIds } from "@/lib/ids";
 import { toRow } from "@/lib/rows";

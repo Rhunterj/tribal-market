@@ -1,4 +1,4 @@
-import { blockAverages } from "@wowah/core";
+import { blockAverages } from "@tribal-market/core";
 import { heatCells, heatColor } from "@/lib/heat";
 import styles from "./RhythmHeatmap.module.css";
 

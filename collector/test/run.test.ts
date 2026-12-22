@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { applySchema, type Db } from "@wowah/core/db";
-import { pgliteDb } from "@wowah/core/testing";
+import { applySchema, type Db } from "@tribal-market/core/db";
+import { pgliteDb } from "@tribal-market/core/testing";
 import type { Api } from "../src/blizzard.js";
 import { collectOnce } from "../src/collect.js";
 

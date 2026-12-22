@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Title: WowAH
+## Title: Tribal Market
 ## Notes: Tooltip hints on whether now is a good or bad time to sell, from auction price history.
 ## Author: robbi
 ## Version: 1.0

@@ -1,5 +1,5 @@
-import { nowVerdict, type NowVerdict } from "@wowah/core";
-import type { HouseInfo, ItemSummary } from "@wowah/core/db";
+import { nowVerdict, type NowVerdict } from "@tribal-market/core";
+import type { HouseInfo, ItemSummary } from "@tribal-market/core/db";
 
 /** JSON-safe item row with its "now" verdict, as the home page and /api/items hand it to the browser. */
 export type ItemRow = {

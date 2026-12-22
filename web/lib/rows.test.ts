@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ItemSummary } from "@wowah/core/db";
+import type { ItemSummary } from "@tribal-market/core/db";
 import { toRow } from "./rows";
 
 const LAST_HOUR = new Date("2026-12-22T10:00:00Z");

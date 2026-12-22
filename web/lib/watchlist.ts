@@ -1,6 +1,6 @@
 import { MAX_IDS } from "./ids";
 
-export const WATCHLIST_KEY = "wowah.watchlist";
+export const WATCHLIST_KEY = "tribal-market.watchlist";
 const MAX_INT4 = 2147483647;
 
 /** Reads the saved list defensively: anything that is not a JSON array of positive int4 ids is dropped. */

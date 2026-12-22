@@ -1,5 +1,5 @@
-import { parseSnapshot, reduceListings } from "@wowah/core";
-import { getSnapshotMark, prune, recordNameMisses, refreshState, unknownItemIds, upsertItems, writeHour, type Db, type Kind } from "@wowah/core/db";
+import { parseSnapshot, reduceListings } from "@tribal-market/core";
+import { getSnapshotMark, prune, recordNameMisses, refreshState, unknownItemIds, upsertItems, writeHour, type Db, type Kind } from "@tribal-market/core/db";
 import type { Api, Item } from "./blizzard.js";
 import { describeError } from "./errors.js";
 

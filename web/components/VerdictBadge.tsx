@@ -1,4 +1,4 @@
-import type { NowVerdict } from "@wowah/core";
+import type { NowVerdict } from "@tribal-market/core";
 import { VERDICT_BADGE } from "@/lib/text";
 import styles from "./VerdictBadge.module.css";
 

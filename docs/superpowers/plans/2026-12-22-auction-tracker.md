@@ -23,7 +23,7 @@
 - Verdict thresholds: good at `>= +10%` against the 14-day median, bad at `<= -10%`; weekly pattern needs `>= 3` weeks of history and a best-to-worst gap `>= 5%`; "not enough data" under `3` days or when listed in fewer than one third of observed hours.
 - Hourly detail kept `30` days (configurable, never below `14`). Daily and rhythm tables kept indefinitely.
 - User-facing wording says "listed at", never "sells for". In-game verdicts always carry the data's age.
-- Addon folder: `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\WowAH`.
+- Addon folder: `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\TribalMarket`.
 
 ## Review Focus
 
@@ -57,9 +57,9 @@ collector/src/
   run.ts                         one collection run
 .github/workflows/collect.yml    hourly trigger
 web/                             Next.js app (app/, components/)
-addon/WowAH/                     WowAH.toc, Format.lua, Core.lua, Data.lua
+addon/TribalMarket/                     TribalMarket.toc, Format.lua, Core.lua, Data.lua
 addon/test/format.test.ts        runs Format.lua in fengari
-sync/Sync-WowAH.ps1              install addon + download Data.lua
+sync/Sync-TribalMarket.ps1              install addon + download Data.lua
 docs/api-notes.md                what the probe found
 ```
 
@@ -336,7 +336,7 @@ History cannot be backfilled, so collection starts before the dashboard exists. 
   ```
 - Lua file format (the addon in Task 8 depends on it exactly):
   ```lua
-  WowAH_Data = {
+  TribalMarket_Data = {
     generatedAt = 1798000000, snapshotAt = 1797998400, houseId = 2,
     good = 0.10, bad = -0.10, staleHours = 24,
     items = {
@@ -348,12 +348,12 @@ History cannot be backfilled, so collection starts before the dashboard exists. 
   `m` market, `n` 14-day median, `b`/`w` best/worst block index (omitted when there is no clear pattern). Times are Unix seconds.
 
 - [ ] **Step 1: Write failing `read.test.ts`** (PGlite, seeded through `writeHour`/`refreshState`): `searchItems("lotus")` matches case-insensitively and returns at most `limit`; an item with no `item` row comes back with `name: null`; `getItemDetail` returns one `hourly` entry per hour of the window with `null` for missing hours; `getItemDetail` of an unknown id is `null`; `getAddonRows` omits an item with 2 days of data; `getMovers` orders by absolute percentage.
-- [ ] **Step 2: Write failing `lua.test.ts`:** load the output of `renderAddonData` in `fengari` and read back `WowAH_Data.items[13468].m === 842000`, `.b === 54`, `WowAH_Data.items[2589].b === nil`, `WowAH_Data.good === 0.10`; an empty row list still yields a table with `items = {}`.
+- [ ] **Step 2: Write failing `lua.test.ts`:** load the output of `renderAddonData` in `fengari` and read back `TribalMarket_Data.items[13468].m === 842000`, `.b === 54`, `TribalMarket_Data.items[2589].b === nil`, `TribalMarket_Data.good === 0.10`; an empty row list still yields a table with `items = {}`.
 - [ ] **Step 3: Write failing `format.test.ts`:** `formatMoney(842000) === "84g 20s"`, `formatMoney(305) === "3s 5c"`, `formatMoney(12) === "12c"`, `formatMoney(10000) === "1g"`, `formatMoney(0) === "0c"`; `formatPct(0.184) === "+18%"`, `formatPct(-0.07) === "-7%"`.
 - [ ] **Step 4:** Run; FAIL. Implement `read.ts`, `lua.ts`, `web/lib/format.ts`. Run; PASS.
 - [ ] **Step 5:** Scaffold `web` with `create-next-app` (TypeScript, App Router, no src dir), add the workspace dependency on `packages/core`, and `lib/db.ts` exporting one shared `pgDb(process.env.DATABASE_URL)`.
 - [ ] **Step 6:** `app/api/addon-data/route.ts`: `GET` returns `renderAddonData(...)` as `text/plain; charset=utf-8` with `Cache-Control: public, s-maxage=3600`. `app/api/items/route.ts`: `GET ?q=` -> `searchItems` (limit 20); `GET ?ids=1,2,3` -> `getItemStates` (at most 200 ids; non-numeric ids ignored).
-- [ ] **Step 7:** Home page (`app/page.tsx`): search box; watchlist (ids in `localStorage` key `wowah.watchlist`, rows fetched from `/api/items?ids=`) showing name, "listed at" price, percentage against norm, verdict badge; "biggest movers" from `getMovers(…, 20)`; a footer line stating the data's age and how many days of history exist (from `getHouseInfo`). Items without a name show as `Item #<id>`.
+- [ ] **Step 7:** Home page (`app/page.tsx`): search box; watchlist (ids in `localStorage` key `tribal-market.watchlist`, rows fetched from `/api/items?ids=`) showing name, "listed at" price, percentage against norm, verdict badge; "biggest movers" from `getMovers(…, 20)`; a footer line stating the data's age and how many days of history exist (from `getHouseInfo`). Items without a name show as `Item #<id>`.
 - [ ] **Step 8:** Item page (`app/item/[id]/page.tsx`), following the sketch in the spec: header with verdict line `Listed at 84g 20s (+18% vs 14-day norm)` and badge text exactly `GOOD TIME TO SELL`, `BAD TIME TO SELL`, `NORMAL` or `NOT ENOUGH DATA`; rhythm sentence `Usually highest: Sun 18:00-21:00 · lowest: Tue 03:00-06:00` or `No clear weekly pattern yet`; hourly price chart with quantity (gaps drawn as gaps); long daily chart; 7 x 8 heatmap of 3-hour blocks, blank where a block is not valid; add/remove watchlist button. A note under the header: "Prices are listings, not completed sales. Times are EU server time." Unknown id -> `notFound()`. No faction switch (Horde only).
 - [ ] **Step 9:** Run `npm run dev -w web` with `.env` and check both pages against real data in the browser; fix what is wrong.
 - [ ] **Step 10:** Commit: `feat(web): dashboard and addon data endpoint`.
@@ -364,32 +364,32 @@ History cannot be backfilled, so collection starts before the dashboard exists. 
 ### Task 8: Addon and sync script
 
 **Files:**
-- Create: `addon/WowAH/WowAH.toc`, `addon/WowAH/Data.lua`, `addon/WowAH/Format.lua`, `addon/WowAH/Core.lua`, `sync/Sync-WowAH.ps1`
+- Create: `addon/TribalMarket/TribalMarket.toc`, `addon/TribalMarket/Data.lua`, `addon/TribalMarket/Format.lua`, `addon/TribalMarket/Core.lua`, `sync/Sync-TribalMarket.ps1`
 - Test: `addon/test/format.test.ts` (runs `Format.lua` in `fengari`)
 
 **Interfaces:**
 - Consumes: the Lua file format from Task 7; the deployed `/api/addon-data` URL.
 - Produces:
-  - `WowAH.toc`: `## Interface: 16001`, `## Title: WowAH`, files in order `Data.lua`, `Format.lua`, `Core.lua`. Shipped `Data.lua` is `WowAH_Data = nil`.
-  - `Format.lua` defines global table `WowAH_Format` with pure functions (no WoW API calls):
+  - `TribalMarket.toc`: `## Interface: 16001`, `## Title: Tribal Market`, files in order `Data.lua`, `Format.lua`, `Core.lua`. Shipped `Data.lua` is `TribalMarket_Data = nil`.
+  - `Format.lua` defines global table `TribalMarket_Format` with pure functions (no WoW API calls):
     ```lua
-    WowAH_Format.Money(copper)                 -- "84g 20s"; same rules as formatMoney
-    WowAH_Format.BlockLabel(block)             -- "Sun 18-21"
-    WowAH_Format.Age(nowSeconds, thenSeconds)  -- "3h old", "45m old", "2d old"
-    WowAH_Format.Lines(data, itemId, nowSeconds)  -- returns line1, line2 or nil
+    TribalMarket_Format.Money(copper)                 -- "84g 20s"; same rules as formatMoney
+    TribalMarket_Format.BlockLabel(block)             -- "Sun 18-21"
+    TribalMarket_Format.Age(nowSeconds, thenSeconds)  -- "3h old", "45m old", "2d old"
+    TribalMarket_Format.Lines(data, itemId, nowSeconds)  -- returns line1, line2 or nil
     ```
   - `Lines` output, exact copy:
     - fresh data, item present: `AH: 84g 20s  (+18% vs norm)  good time to sell` and `Peaks Sun 18-21, dips Tue 03-06  · data 3h old`; without `b`/`w` the second line is `No clear weekly pattern  · data 3h old`. Verdict words: `good time to sell`, `bad time to sell`, `normal`.
     - data older than `staleHours`: single line `AH data is 2d old. Run the sync script.` and no verdict.
     - `data` nil, `data.items` nil, or item absent: `nil`.
-  - `Sync-WowAH.ps1` parameters: `-Url` (mandatory first time, then remembered in `%LOCALAPPDATA%\WowAH\config.json`), `-WowPath` (default `C:\Program Files (x86)\World of Warcraft\_forever_`), `-Register` (creates a Task Scheduler task "WowAH sync" at logon), `-Unregister`.
+  - `Sync-TribalMarket.ps1` parameters: `-Url` (mandatory first time, then remembered in `%LOCALAPPDATA%\TribalMarket\config.json`), `-WowPath` (default `C:\Program Files (x86)\World of Warcraft\_forever_`), `-Register` (creates a Task Scheduler task "Tribal Market sync" at logon), `-Unregister`.
 
 - [ ] **Step 1: Write failing `format.test.ts`:** load `Format.lua` into fengari, then assert the exact strings above for: a good item with pattern, a bad item (`m = 600, n = 1000` -> `-40%`), a normal item without pattern, stale data (`snapshotAt` 49h before now -> `2d old`), `data = nil`, `data.items = nil`, missing item, and an item with `n = 0` (returns `nil`). `Money(842000) == "84g 20s"`, `Age(now, now - 2700) == "45m old"`.
 - [ ] **Step 2:** Run `npx vitest run addon`; FAIL. Implement `Format.lua`. Run; PASS.
-- [ ] **Step 3:** Write `Core.lua`. Before writing the hook, read how the installed Auctionator adds tooltip lines on this client (`C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\Auctionator`, search for `TooltipDataProcessor` and `OnTooltipSetItem`) and use the same mechanism for interface 16001. For each item tooltip: resolve the item ID, call `WowAH_Format.Lines(WowAH_Data, id, GetServerTime())`, add the returned lines. Wrap the call in `pcall` so a bad data file never raises a Lua error. Slash command `/wowah` prints item count and data age, or `WowAH: no data yet. Run the sync script.`
-- [ ] **Step 4:** Write `Sync-WowAH.ps1`: fail with a clear message when `-WowPath` does not exist; copy `addon\WowAH\*` except `Data.lua` into `<WowPath>\Interface\AddOns\WowAH`; download `-Url` to `Data.lua.tmp`; accept it only when the request succeeded and the content starts with `WowAH_Data = {`; then replace `Data.lua` with a rename; otherwise delete the temp file, leave the old `Data.lua`, and exit 1. Print the number of bytes written.
-- [ ] **Step 5:** Verify the script: run it with the deployed URL -> `Data.lua` exists in the addon folder and starts with `WowAH_Data = {`. Run it with `-Url https://example.invalid/x` -> exit code 1 and `Data.lua` unchanged (compare hash before and after).
-- [ ] **Step 6:** Ask the user to log in (or `/reload`), hover a commonly traded item, run `/wowah`, and report what they see. Then temporarily empty `Data.lua` and `/reload`: no Lua error, no tooltip lines. Fix what is wrong.
+- [ ] **Step 3:** Write `Core.lua`. Before writing the hook, read how the installed Auctionator adds tooltip lines on this client (`C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\Auctionator`, search for `TooltipDataProcessor` and `OnTooltipSetItem`) and use the same mechanism for interface 16001. For each item tooltip: resolve the item ID, call `TribalMarket_Format.Lines(TribalMarket_Data, id, GetServerTime())`, add the returned lines. Wrap the call in `pcall` so a bad data file never raises a Lua error. Slash command `/tribalmarket (alias /tm)` prints item count and data age, or `Tribal Market: no data yet. Run the sync script.`
+- [ ] **Step 4:** Write `Sync-TribalMarket.ps1`: fail with a clear message when `-WowPath` does not exist; copy `addon\TribalMarket\*` except `Data.lua` into `<WowPath>\Interface\AddOns\TribalMarket`; download `-Url` to `Data.lua.tmp`; accept it only when the request succeeded and the content starts with `TribalMarket_Data = {`; then replace `Data.lua` with a rename; otherwise delete the temp file, leave the old `Data.lua`, and exit 1. Print the number of bytes written.
+- [ ] **Step 5:** Verify the script: run it with the deployed URL -> `Data.lua` exists in the addon folder and starts with `TribalMarket_Data = {`. Run it with `-Url https://example.invalid/x` -> exit code 1 and `Data.lua` unchanged (compare hash before and after).
+- [ ] **Step 6:** Ask the user to log in (or `/reload`), hover a commonly traded item, run `/tribalmarket (alias /tm)`, and report what they see. Then temporarily empty `Data.lua` and `/reload`: no Lua error, no tooltip lines. Fix what is wrong.
 - [ ] **Step 7:** Commit: `feat(addon): tooltip verdicts and sync script`.
 
 ---

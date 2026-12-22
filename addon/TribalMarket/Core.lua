@@ -1,7 +1,7 @@
--- Adds WowAH price verdict lines to item tooltips and provides /wowah.
+-- Adds Tribal Market price verdict lines to item tooltips and provides /tribalmarket.
 
 local COLOR_R, COLOR_G, COLOR_B = 0.6, 0.8, 1.0
-local NO_DATA = "WowAH: no data yet. Run the sync script."
+local NO_DATA = "Tribal Market: no data yet. Run the sync script."
 
 local function now()
   if GetServerTime then return GetServerTime() end
@@ -34,13 +34,13 @@ local function itemIdFor(tooltip, tooltipData)
 end
 
 local function addLines(tooltip, tooltipData)
-  if tooltip.WowAH_added then return end
-  if not (WowAH_Format and tooltip.AddLine) then return end
+  if tooltip.TribalMarket_added then return end
+  if not (TribalMarket_Format and tooltip.AddLine) then return end
   local id = itemIdFor(tooltip, tooltipData)
   if not id then return end
-  local line1, line2 = WowAH_Format.Lines(WowAH_Data, id, now(), playerFaction())
+  local line1, line2 = TribalMarket_Format.Lines(TribalMarket_Data, id, now(), playerFaction())
   if not line1 then return end
-  tooltip.WowAH_added = true
+  tooltip.TribalMarket_added = true
   tooltip:AddLine(line1, COLOR_R, COLOR_G, COLOR_B)
   if line2 then
     tooltip:AddLine(line2, COLOR_R, COLOR_G, COLOR_B)
@@ -55,7 +55,7 @@ end
 
 local function resetOnClear(tooltip)
   if tooltip and tooltip.HookScript then
-    tooltip:HookScript("OnTooltipCleared", function(self) self.WowAH_added = nil end)
+    tooltip:HookScript("OnTooltipCleared", function(self) self.TribalMarket_added = nil end)
   end
 end
 
@@ -77,10 +77,11 @@ else
   end
 end
 
-SLASH_WOWAH1 = "/wowah"
-SlashCmdList["WOWAH"] = function()
+SLASH_TRIBALMARKET1 = "/tribalmarket"
+SLASH_TRIBALMARKET2 = "/tm"
+SlashCmdList["TRIBALMARKET"] = function()
   local ok, message = pcall(function()
-    return WowAH_Format.Status(WowAH_Data, now(), playerFaction())
+    return TribalMarket_Format.Status(TribalMarket_Data, now(), playerFaction())
   end)
   print(ok and message or NO_DATA)
 end

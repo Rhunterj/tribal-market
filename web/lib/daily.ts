@@ -1,4 +1,4 @@
-import type { DailyPoint } from "@wowah/core/db";
+import type { DailyPoint } from "@tribal-market/core/db";
 
 const DAY_MS = 86_400_000;
 

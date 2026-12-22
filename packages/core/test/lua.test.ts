@@ -5,7 +5,7 @@ import { renderAddonData } from "../src/lua.js";
 
 const meta = { generatedAt: 1798000000, snapshotAt: 1797998400, houseId: 2 };
 
-/** Runs the generated file and returns a reader for a Lua expression on WowAH_Data. */
+/** Runs the generated file and returns a reader for a Lua expression on TribalMarket_Data. */
 function load(source: string) {
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
@@ -27,25 +27,25 @@ describe("renderAddonData", () => {
 
   it("round-trips through a Lua interpreter", () => {
     const get = load(renderAddonData(rows, meta));
-    expect(get("WowAH_Data.items[13468].m")).toBe(842000);
-    expect(get("WowAH_Data.items[13468].n")).toBe(713000);
-    expect(get("WowAH_Data.items[13468].b")).toBe(54);
-    expect(get("WowAH_Data.items[13468].w")).toBe(9);
-    expect(get("WowAH_Data.items[2589].m")).toBe(310);
-    expect(get("WowAH_Data.items[2589].b")).toBeUndefined();
-    expect(get("WowAH_Data.items[2589].w")).toBeUndefined();
-    expect(get("WowAH_Data.good")).toBe(0.1);
-    expect(get("WowAH_Data.bad")).toBe(-0.1);
-    expect(get("WowAH_Data.staleHours")).toBe(24);
-    expect(get("WowAH_Data.generatedAt")).toBe(1798000000);
-    expect(get("WowAH_Data.snapshotAt")).toBe(1797998400);
-    expect(get("WowAH_Data.houseId")).toBe(2);
+    expect(get("TribalMarket_Data.items[13468].m")).toBe(842000);
+    expect(get("TribalMarket_Data.items[13468].n")).toBe(713000);
+    expect(get("TribalMarket_Data.items[13468].b")).toBe(54);
+    expect(get("TribalMarket_Data.items[13468].w")).toBe(9);
+    expect(get("TribalMarket_Data.items[2589].m")).toBe(310);
+    expect(get("TribalMarket_Data.items[2589].b")).toBeUndefined();
+    expect(get("TribalMarket_Data.items[2589].w")).toBeUndefined();
+    expect(get("TribalMarket_Data.good")).toBe(0.1);
+    expect(get("TribalMarket_Data.bad")).toBe(-0.1);
+    expect(get("TribalMarket_Data.staleHours")).toBe(24);
+    expect(get("TribalMarket_Data.generatedAt")).toBe(1798000000);
+    expect(get("TribalMarket_Data.snapshotAt")).toBe(1797998400);
+    expect(get("TribalMarket_Data.houseId")).toBe(2);
   });
 
   it("writes the faction the data is for, when given", () => {
-    expect(load(renderAddonData(rows, { ...meta, faction: "Horde" }))("WowAH_Data.faction")).toBe("Horde");
-    expect(renderAddonData(rows, { ...meta, faction: "Horde" })).toMatch(/^WowAH_Data = \{\n.*houseId = 2, faction = "Horde",\n/);
-    expect(load(renderAddonData(rows, meta))("WowAH_Data.faction")).toBeUndefined();
+    expect(load(renderAddonData(rows, { ...meta, faction: "Horde" }))("TribalMarket_Data.faction")).toBe("Horde");
+    expect(renderAddonData(rows, { ...meta, faction: "Horde" })).toMatch(/^TribalMarket_Data = \{\n.*houseId = 2, faction = "Horde",\n/);
+    expect(load(renderAddonData(rows, meta))("TribalMarket_Data.faction")).toBeUndefined();
   });
 
   it("refuses a faction that is not a plain word (it is written into code the game runs)", () => {
@@ -55,9 +55,9 @@ describe("renderAddonData", () => {
 
   it("takes thresholds from CONFIG", () => {
     const get = load(renderAddonData(rows, meta));
-    expect(get("WowAH_Data.good")).toBe(CONFIG.goodPct);
-    expect(get("WowAH_Data.bad")).toBe(CONFIG.badPct);
-    expect(get("WowAH_Data.staleHours")).toBe(CONFIG.staleHours);
+    expect(get("TribalMarket_Data.good")).toBe(CONFIG.goodPct);
+    expect(get("TribalMarket_Data.bad")).toBe(CONFIG.badPct);
+    expect(get("TribalMarket_Data.staleHours")).toBe(CONFIG.staleHours);
   });
 
   it("is deterministic and sorted by id", () => {
@@ -75,6 +75,6 @@ describe("renderAddonData", () => {
     const text = renderAddonData([], meta);
     expect(text).toContain("items = {}");
     const get = load(text);
-    expect(get("next(WowAH_Data.items) == nil and 'empty' or 'full'")).toBe("empty");
+    expect(get("next(TribalMarket_Data.items) == nil and 'empty' or 'full'")).toBe("empty");
   });
 });

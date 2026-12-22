@@ -5,10 +5,10 @@ import { describe, expect, it } from "vitest";
 import { lua, lauxlib, lualib, to_jsstring, to_luastring } from "fengari";
 
 const dir = dirname(fileURLToPath(import.meta.url));
-const read = (name: string) => readFileSync(join(dir, "../WowAH", name), "utf8");
+const read = (name: string) => readFileSync(join(dir, "../TribalMarket", name), "utf8");
 
 const NOW = 1798000000;
-const DATA = `WowAH_Data = { generatedAt = ${NOW}, snapshotAt = ${NOW - 3 * 3600}, houseId = 113, faction = "Horde", good = 0.1, bad = -0.1, staleHours = 24,
+const DATA = `TribalMarket_Data = { generatedAt = ${NOW}, snapshotAt = ${NOW - 3 * 3600}, houseId = 113, faction = "Horde", good = 0.1, bad = -0.1, staleHours = 24,
   items = { [13468] = { m = 842000, n = 713000 } } }`;
 
 /** Minimal stand-ins for the WoW API that Core.lua touches; `faction` is what UnitFactionGroup returns ("nil" removes the API). */
@@ -32,7 +32,7 @@ TooltipDataProcessor = { AddTooltipPostCall = function(_, fn) postCall = fn end 
 ${faction === "nil" ? "UnitFactionGroup = nil" : `UnitFactionGroup = function(unit) return ${faction} end`}
 `;
 
-/** Loads Format.lua, a data file and Core.lua with the stubs, shows the item tooltip and runs /wowah. */
+/** Loads Format.lua, a data file and Core.lua with the stubs, shows the item tooltip and runs /tribalmarket. */
 function play(faction: string, data = DATA): { tooltip: string[]; slash: string } {
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
@@ -43,7 +43,7 @@ function play(faction: string, data = DATA): { tooltip: string[]; slash: string 
   exec(read("Format.lua"));
   exec(data);
   exec(read("Core.lua"));
-  exec(`postCall(GameTooltip, { id = 13468 }); SlashCmdList["WOWAH"]("")
+  exec(`postCall(GameTooltip, { id = 13468 }); SlashCmdList["TRIBALMARKET"]("")
         return table.concat(GameTooltip.lines, "\\n"), printed[1]`);
   const tooltip = to_jsstring(lua.lua_tostring(L, -2));
   const slash = to_jsstring(lua.lua_tostring(L, -1));
@@ -54,18 +54,18 @@ describe("Core.lua", () => {
   it("adds the lines for a Horde character", () => {
     const { tooltip, slash } = play('"Horde"');
     expect(tooltip).toEqual(["AH: 84g 20s  (+18% vs norm)  good time to sell", "No clear weekly pattern  · data 3h old"]);
-    expect(slash).toBe("WowAH: 1 items, data 3h old");
+    expect(slash).toBe("Tribal Market: 1 items, data 3h old");
   });
 
   it("adds nothing for an Alliance character and says who the data is for", () => {
     const { tooltip, slash } = play('"Alliance"');
     expect(tooltip).toEqual([]);
-    expect(slash).toBe("WowAH: data is for Horde characters.");
+    expect(slash).toBe("Tribal Market: data is for Horde characters.");
   });
 
   it("shows the lines when the faction API is missing or answers nil", () => {
     expect(play("nil").tooltip).toHaveLength(2);
-    expect(play("nil", DATA).slash).toBe("WowAH: 1 items, data 3h old");
+    expect(play("nil", DATA).slash).toBe("Tribal Market: 1 items, data 3h old");
     expect(play("nil --[[returns nothing]]").tooltip).toHaveLength(2);
   });
 

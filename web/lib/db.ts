@@ -1,4 +1,4 @@
-import { pgDb } from "@wowah/core/db";
+import { pgDb } from "@tribal-market/core/db";
 
 let shared: ReturnType<typeof pgDb> | undefined;
 

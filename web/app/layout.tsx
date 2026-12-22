@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "WowAH",
+  title: "Tribal Market",
   description: "Auction price tracker: is now a good time to sell?",
 };
 

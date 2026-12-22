@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addToWatchlist, parseWatchlist, readWatchlist, removeFromWatchlist, WATCHLIST_KEY, writeWatchlist } from "./watchlist";
 
 describe("watchlist", () => {
-  it("uses the agreed storage key", () => expect(WATCHLIST_KEY).toBe("wowah.watchlist"));
+  it("uses the agreed storage key", () => expect(WATCHLIST_KEY).toBe("tribal-market.watchlist"));
 
   it("parses a saved list", () => expect(parseWatchlist("[1,2,3]")).toEqual([1, 2, 3]));
   it.each([[null], [""], ["not json"], ['{"a":1}'], ["null"]])("treats %s as empty", (raw) => expect(parseWatchlist(raw)).toEqual([]));

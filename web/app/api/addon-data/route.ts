@@ -1,5 +1,5 @@
-import { renderAddonData } from "@wowah/core";
-import { getAddonRows } from "@wowah/core/db";
+import { renderAddonData } from "@tribal-market/core";
+import { getAddonRows } from "@tribal-market/core/db";
 import { db, faction, houseId } from "@/lib/db";
 
 export const runtime = "nodejs";
