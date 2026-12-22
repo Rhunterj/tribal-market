@@ -273,6 +273,28 @@ describe("Status", () => {
   });
 });
 
+describe("RecipeCode", () => {
+  const code = (expr: string) => run(`return TribalMarket_Format.RecipeCode(${expr})`)[0];
+
+  it("sorts professions and ids and writes an empty profession with no ids", () => {
+    expect(code("{ Cooking = {}, Alchemy = { [2455] = true, [2454] = true } }")).toBe("TM1;Alchemy;2454,2455|TM1;Cooking;");
+  });
+
+  it("returns nil for a non-table or no professions", () => {
+    expect(code("nil")).toBeUndefined();
+    expect(code("{}")).toBeUndefined();
+    expect(code("'x'")).toBeUndefined();
+  });
+
+  it("removes ; and | from names", () => {
+    expect(code('{ ["Al;ch|emy"] = { [1] = true } }')).toBe("TM1;Alchemy;1");
+  });
+
+  it("ignores keys that are not positive integers", () => {
+    expect(code('{ A = { [0] = true, [-1] = true, [1.5] = true, x = true, [7] = true } }')).toBe("TM1;A;7");
+  });
+});
+
 describe("Lua 5.1 compatibility", () => {
   it("does not use syntax the game client's Lua lacks", () => {
     const code = source

@@ -3,6 +3,7 @@
 ## Notes: Tooltip hints on whether now is a good or bad time to sell, from auction price history.
 ## Author: robbi
 ## Version: 1.0
+## SavedVariables: TribalMarket_Known
 Data.lua
 Format.lua
 Core.lua

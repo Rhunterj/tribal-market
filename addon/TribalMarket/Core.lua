@@ -56,12 +56,78 @@ local function scanFor(itemId)
   return nil
 end
 
+-- What the hooks have done this session, for /tm debug.
+local debug = { hook = "none", calls = 0, shown = 0, lastItem = nil, lastError = nil }
+
+-- Known recipes: TribalMarket_Known[realm .. "-" .. character][profession name] = { recipe id, … } (ascending).
+local function characterKey()
+  local name, realm = "?", "?"
+  if UnitName then
+    local ok, v = pcall(UnitName, "player")
+    if ok and type(v) == "string" and v ~= "" then name = v end
+  end
+  if GetRealmName then
+    local ok, v = pcall(GetRealmName)
+    if ok and type(v) == "string" and v ~= "" then realm = v end
+  end
+  return realm .. "-" .. name
+end
+
+-- The current character's professions as { [name] = { [id] = true } }, and how many ids there are in all; nil when empty.
+local function knownForCharacter()
+  local mine = type(TribalMarket_Known) == "table" and TribalMarket_Known[characterKey()]
+  if type(mine) ~= "table" then return nil, 0, 0 end
+  local professions, ids, count = {}, 0, 0
+  for name, list in pairs(mine) do
+    if type(name) == "string" and type(list) == "table" then
+      local set = {}
+      for _, id in ipairs(list) do set[id] = true; ids = ids + 1 end
+      professions[name] = set
+      count = count + 1
+    end
+  end
+  if count == 0 then return nil, 0, 0 end
+  return professions, ids, count
+end
+
+-- Reads the open profession window (classic trade skill API; every call guarded) and replaces that profession's list.
+local function scanTradeSkill()
+  if not (GetTradeSkillLine and GetNumTradeSkills and GetTradeSkillInfo and GetTradeSkillRecipeLink) then return end
+  local name = GetTradeSkillLine()
+  if type(name) ~= "string" or name == "" or name == "UNKNOWN" then return end
+  local seen, ids = {}, {}
+  for i = 1, GetNumTradeSkills() or 0 do
+    local _, kind = GetTradeSkillInfo(i)
+    if kind ~= "header" then
+      local link = GetTradeSkillRecipeLink(i)
+      local id = type(link) == "string" and tonumber(string.match(link, "enchant:(%d+)")) or nil
+      if id and id > 0 and not seen[id] then
+        seen[id] = true
+        ids[#ids + 1] = id
+      end
+    end
+  end
+  if #ids == 0 then return end
+  table.sort(ids)
+  if type(TribalMarket_Known) ~= "table" then TribalMarket_Known = {} end
+  local key = characterKey()
+  if type(TribalMarket_Known[key]) ~= "table" then TribalMarket_Known[key] = {} end
+  TribalMarket_Known[key][name] = ids
+end
+
 if CreateFrame then
   local ok, frame = pcall(CreateFrame, "Frame")
   if ok and type(frame) == "table" and frame.RegisterEvent and frame.SetScript then
     frame:RegisterEvent("PLAYER_LOGIN")
+    pcall(frame.RegisterEvent, frame, "TRADE_SKILL_SHOW")
+    pcall(frame.RegisterEvent, frame, "TRADE_SKILL_UPDATE")
     frame:SetScript("OnEvent", function(self, event)
-      if event == "PLAYER_LOGIN" then ensureHook() end
+      if event == "PLAYER_LOGIN" then
+        ensureHook()
+      elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" then
+        local scanned, err = pcall(scanTradeSkill)
+        if not scanned then debug.lastError = tostring(err) end
+      end
     end)
   end
 end
@@ -82,9 +148,6 @@ local function itemIdFor(tooltip, tooltipData)
   end
   return nil
 end
-
--- What the tooltip hook has done this session, for /tm debug.
-local debug = { hook = "none", calls = 0, shown = 0, lastItem = nil, lastError = nil }
 
 -- once: guard against adding twice to the same tooltip contents. Only the older OnTooltipSetItem hook needs it (it can
 -- fire more than once per tooltip); the tooltip data processor calls once per build, and a guard there would hide the
@@ -138,12 +201,88 @@ else
   end
 end
 
+local recipeWindow = nil
+
+-- A movable window with the code in a selected edit box. Raises when the client lacks what it needs.
+local function showRecipeWindow(code)
+  if not recipeWindow then
+    local frame
+    for _, template in ipairs({ "BasicFrameTemplateWithInset", "BackdropTemplate" }) do
+      local ok, f = pcall(CreateFrame, "Frame", "TribalMarketRecipes", UIParent, template)
+      if ok and type(f) == "table" then frame = f; break end
+    end
+    if not frame then frame = CreateFrame("Frame", "TribalMarketRecipes", UIParent) end
+    frame:SetSize(520, 150)
+    frame:SetPoint("CENTER")
+    frame:SetFrameStrata("DIALOG")
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", frame.StartMoving)
+    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    if frame.SetBackdrop then
+      pcall(frame.SetBackdrop, frame, { bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 16, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
+    end
+    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOP", 0, -10)
+    title:SetText("Tribal Market recipes: press Ctrl+C, then paste on the Crafts page")
+    local box = CreateFrame("EditBox", nil, frame)
+    box:SetMultiLine(true)
+    box:SetAutoFocus(false)
+    box:SetFontObject(ChatFontNormal or GameFontHighlight)
+    box:SetSize(480, 80)
+    box:SetPoint("TOPLEFT", 20, -40)
+    box:SetScript("OnEscapePressed", function() frame:Hide() end)
+    frame.box = box
+    local close = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    close:SetSize(80, 22)
+    close:SetPoint("BOTTOM", 0, 12)
+    close:SetText("Close")
+    close:SetScript("OnClick", function() frame:Hide() end)
+    if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "TribalMarketRecipes") end
+    recipeWindow = frame
+  end
+  recipeWindow.box:SetText(code)
+  recipeWindow:Show()
+  recipeWindow.box:SetFocus()
+  recipeWindow.box:HighlightText()
+end
+
+local function showRecipes()
+  local professions, ids, count = knownForCharacter()
+  if not professions then
+    print("Tribal Market: open a profession window first, then type /tm recipes again.")
+    return
+  end
+  local code = TribalMarket_Format.RecipeCode(professions)
+  if not code then
+    print("Tribal Market: open a profession window first, then type /tm recipes again.")
+    return
+  end
+  local shown, err = pcall(showRecipeWindow, code)
+  if not shown then
+    debug.lastError = tostring(err)
+    print("Tribal Market: could not open the window, copy this code from chat:")
+    print(code)
+  end
+  print("Tribal Market: " .. ids .. " recipes in " .. count .. " professions.")
+end
+
 SLASH_TRIBALMARKET1 = "/tribalmarket"
 SLASH_TRIBALMARKET2 = "/tm"
 SlashCmdList["TRIBALMARKET"] = function(arg)
-  if type(arg) == "string" and string.lower((string.gsub(arg, "%s+", ""))) == "debug" then
+  local command = type(arg) == "string" and string.lower((string.gsub(arg, "%s+", ""))) or ""
+  if command == "debug" then
+    local _, ids = knownForCharacter()
     print("Tribal Market debug: hook=" .. debug.hook .. ", calls=" .. debug.calls .. ", shown=" .. debug.shown
-      .. ", last item=" .. tostring(debug.lastItem or "none") .. ", last error=" .. tostring(debug.lastError or "none"))
+      .. ", last item=" .. tostring(debug.lastItem or "none") .. ", last error=" .. tostring(debug.lastError or "none")
+      .. ", recipes=" .. ids)
+    return
+  end
+  if command == "recipes" then
+    local ok, err = pcall(showRecipes)
+    if not ok then debug.lastError = tostring(err) end
     return
   end
   local ok, message = pcall(function()
