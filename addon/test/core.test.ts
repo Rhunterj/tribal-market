@@ -33,7 +33,7 @@ ${faction === "nil" ? "UnitFactionGroup = nil" : `UnitFactionGroup = function(un
 `;
 
 /** Loads Format.lua, a data file and Core.lua with the stubs, shows the item tooltip and runs /tribalmarket. */
-function play(faction: string, data = DATA): { tooltip: string[]; slash: string } {
+function play(faction: string, data = DATA, shows = 1): { tooltip: string[]; slash: string } {
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
   const exec = (code: string) => {
@@ -43,7 +43,7 @@ function play(faction: string, data = DATA): { tooltip: string[]; slash: string 
   exec(read("Format.lua"));
   exec(data);
   exec(read("Core.lua"));
-  exec(`postCall(GameTooltip, { id = 13468 }); SlashCmdList["TRIBALMARKET"]("")
+  exec(`for _ = 1, ${shows} do postCall(GameTooltip, { id = 13468 }) end; SlashCmdList["TRIBALMARKET"]("")
         return table.concat(GameTooltip.lines, "\\n"), printed[1]`);
   const tooltip = to_jsstring(lua.lua_tostring(L, -2));
   const slash = to_jsstring(lua.lua_tostring(L, -1));
@@ -53,31 +53,40 @@ function play(faction: string, data = DATA): { tooltip: string[]; slash: string 
 describe("Core.lua", () => {
   it("adds the lines for a Horde character", () => {
     const { tooltip, slash } = play('"Horde"');
-    expect(tooltip).toEqual(["AH: 84g 20s  (+18% vs norm)  good time to sell", "No clear weekly pattern  · data 3h old"]);
+    expect(tooltip).toEqual(["AH: 84g 20s  (+18% vs norm)  good time to sell", "No clear weekly pattern  · data 3h old", "Item ID: 13468"]);
     expect(slash).toBe("Tribal Market: 1 items, data 3h old");
   });
 
   it("adds nothing for an Alliance character and says who the data is for", () => {
     const { tooltip, slash } = play('"Alliance"');
-    expect(tooltip).toEqual([]);
+    expect(tooltip).toEqual(["Item ID: 13468"]);
     expect(slash).toBe("Tribal Market: data is for Horde characters.");
   });
 
   it("shows the lines when the faction API is missing or answers nil", () => {
-    expect(play("nil").tooltip).toHaveLength(2);
+    expect(play("nil").tooltip).toHaveLength(3);
     expect(play("nil", DATA).slash).toBe("Tribal Market: 1 items, data 3h old");
-    expect(play("nil --[[returns nothing]]").tooltip).toHaveLength(2);
+    expect(play("nil --[[returns nothing]]").tooltip).toHaveLength(3);
   });
 
   it("shows the lines from an older data file without a faction, whatever the character", () => {
-    expect(play('"Alliance"', DATA.replace('faction = "Horde", ', "")).tooltip).toHaveLength(2);
+    expect(play('"Alliance"', DATA.replace('faction = "Horde", ', "")).tooltip).toHaveLength(3);
+  });
+
+  it("shows the item ID even when there is no price data for the item, or no data file at all", () => {
+    expect(play('"Horde"', DATA.replace("[13468]", "[1]")).tooltip).toEqual(["Item ID: 13468"]);
+    expect(play('"Horde"', "TribalMarket_Data = nil").tooltip).toEqual(["Item ID: 13468"]);
+  });
+
+  it("adds the ID only once when the tooltip is filled twice", () => {
+    expect(play('"Horde"', DATA, 2).tooltip).toHaveLength(3);
   });
 });
 
 describe("Core.lua with Auctionator", () => {
   const DATA_NL = DATA.replace("n = 713000 }", "n = 713000, nl = 690000 }");
-  const PLAIN = ["AH: 84g 20s  (+18% vs norm)  good time to sell", "No clear weekly pattern  · data 3h old"];
-  const SCAN = ["AH: 81g 42s  (+18% vs norm)  good time to sell  · your scan", "No clear weekly pattern  · data 3h old"];
+  const PLAIN = ["AH: 84g 20s  (+18% vs norm)  good time to sell", "No clear weekly pattern  · data 3h old", "Item ID: 13468"];
+  const SCAN = ["AH: 81g 42s  (+18% vs norm)  good time to sell  · your scan", "No clear weekly pattern  · data 3h old", "Item ID: 13468"];
   const SNAP = NOW - 3 * 3600;
 
   /**

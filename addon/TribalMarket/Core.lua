@@ -1,6 +1,7 @@
 -- Adds Tribal Market price verdict lines to item tooltips and provides /tribalmarket.
 
 local COLOR_R, COLOR_G, COLOR_B = 0.6, 0.8, 1.0
+local ID_R, ID_G, ID_B = 0.6, 0.6, 0.6
 local NO_DATA = "Tribal Market: no data yet. Run the sync script."
 
 local function now()
@@ -89,11 +90,18 @@ local function addLines(tooltip, tooltipData)
   local id = itemIdFor(tooltip, tooltipData)
   if not id then return end
   local line1, line2 = TribalMarket_Format.Lines(TribalMarket_Data, id, now(), playerFaction(), scanFor(id))
-  if not line1 then return end
+  -- The item ID is shown on every item, with or without price data.
+  local idLine = TribalMarket_Format.IdLine and TribalMarket_Format.IdLine(id)
+  if not line1 and not idLine then return end
   tooltip.TribalMarket_added = true
-  tooltip:AddLine(line1, COLOR_R, COLOR_G, COLOR_B)
+  if line1 then
+    tooltip:AddLine(line1, COLOR_R, COLOR_G, COLOR_B)
+  end
   if line2 then
     tooltip:AddLine(line2, COLOR_R, COLOR_G, COLOR_B)
+  end
+  if idLine then
+    tooltip:AddLine(idLine, ID_R, ID_G, ID_B)
   end
   if tooltip.Show then tooltip:Show() end
 end
