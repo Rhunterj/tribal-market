@@ -221,7 +221,7 @@ function RecipeRows({ craft: c, known, dim, expanded, onExpand, onKnown }: { cra
                   <span>{i.quantity}×</span>
                   <span>{i.unitPrice === null ? "no price" : `${formatMoney(i.unitPrice)} each`}</span>
                   <span>{i.source ?? "—"}</span>
-                  <span>{i.source === "auction" ? timingText(i.buy) : "—"}</span>
+                  <span>{timingText(i.buy)}</span>
                 </li>
               ))}
             </ul>

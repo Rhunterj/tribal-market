@@ -10,7 +10,7 @@ describe("timingText", () => {
   it("explains missing timing", () => {
     expect(timingText({ missing: "history" })).toBe("Not enough history");
     expect(timingText({ missing: "pattern" })).toBe("No clear pattern");
-    expect(timingText({ missing: "vendor" })).toBe("—");
+    expect(timingText({ missing: "vendor" })).toBe("â€”");
   });
 });
 
