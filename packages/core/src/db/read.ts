@@ -97,8 +97,9 @@ export async function searchItems(db: Db, houseId: number, q: string, limit: num
   const term = q.trim();
   if (term === "") return [];
   const { rows } = await db.query<SummaryRow>(
-    `${TRACKED} AND i.name ILIKE $2 ESCAPE '\\' ORDER BY i.name, s.item_id LIMIT $3`,
-    [houseId, `%${escapeLike(term)}%`, limit],
+    // Names that start with the term come first: that is what someone typing a name expects to see suggested.
+    `${TRACKED} AND i.name ILIKE $2 ESCAPE '\\' ORDER BY (i.name ILIKE $4 ESCAPE '\\') DESC, i.name, s.item_id LIMIT $3`,
+    [houseId, `%${escapeLike(term)}%`, limit, `${escapeLike(term)}%`],
   );
   return rows.map(toSummary);
 }

@@ -111,10 +111,10 @@ describe("getHouseInfo", () => {
 });
 
 describe("searchItems", () => {
-  it("matches case-insensitively, orders by name and respects the limit", async () => {
+  it("matches case-insensitively, puts names that start with the term first, then by name, and respects the limit", async () => {
     const db = await fixture();
     expect((await searchItems(db, HOUSE, "LOTUS", 20)).map((i) => i.id)).toEqual([13468]);
-    expect((await searchItems(db, HOUSE, "L", 20)).map((i) => i.name)).toEqual(["Black Lotus", "Dreamfoil", "Holy_Water 100%", "Linen Cloth"]);
+    expect((await searchItems(db, HOUSE, "L", 20)).map((i) => i.name)).toEqual(["Linen Cloth", "Black Lotus", "Dreamfoil", "Holy_Water 100%"]);
     expect(await searchItems(db, HOUSE, "L", 2)).toHaveLength(2);
   });
 

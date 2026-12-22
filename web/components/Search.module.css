@@ -1,3 +1,10 @@
+.wrap { position: relative; }
 .input { width: 100%; padding: 0.6rem 0.75rem; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 .input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .note { color: var(--muted); font-size: 0.875rem; }
+.list { position: absolute; z-index: 10; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none; max-height: 60vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+.option { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; padding: 0.45rem 0.6rem; border-radius: 4px; cursor: pointer; }
+.active { background: var(--line); }
+.name { font-weight: 600; overflow-wrap: anywhere; }
+.mark { color: inherit; background-color: rgba(224, 167, 58, 0.22); border-radius: 2px; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.price { color: var(--muted); font-size: 0.875rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
