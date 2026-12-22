@@ -122,7 +122,10 @@ end
 
 -- Tooltip lines for an item: line1, line2 (or the single stale line), or nil when there is nothing to say.
 -- playerFaction (UnitFactionGroup("player"), may be nil): nothing is said to a character of another faction.
-function TribalMarket_Format.Lines(data, itemId, nowSeconds, playerFaction)
+-- scan (optional): { price = lowest buyout in copper from the player's own Auctionator scan, at = Unix seconds of that scan }.
+-- It replaces the snapshot price only when it is newer than the snapshot and the item has a lowest-buyout norm (nl), so
+-- a lowest buyout is only ever compared with the median of lowest buyouts. Otherwise the output is the same as without it.
+function TribalMarket_Format.Lines(data, itemId, nowSeconds, playerFaction, scan)
   if type(data) ~= "table" or type(data.items) ~= "table" then return nil end
   if TribalMarket_Format.ForOtherFaction(data, playerFaction) then return nil end
   local item = data.items[itemId]
@@ -138,13 +141,18 @@ function TribalMarket_Format.Lines(data, itemId, nowSeconds, playerFaction)
 
   local good = isNumber(data.good) and data.good or DEFAULT_GOOD
   local bad = isNumber(data.bad) and data.bad or DEFAULT_BAD
+  local price, norm, suffix = item.m, item.n, ""
+  if type(scan) == "table" and isNumber(item.nl) and item.nl > 0 and isNumber(scan.price) and scan.price > 0
+    and isNumber(scan.at) and scan.at > dataTime then
+    price, norm, suffix = scan.price, item.nl, "  · your scan"
+  end
   local verdict = "normal"
-  if atLeast(item.m, item.n, good) then
+  if atLeast(price, norm, good) then
     verdict = "good time to sell"
-  elseif atMost(item.m, item.n, bad) then
+  elseif atMost(price, norm, bad) then
     verdict = "bad time to sell"
   end
-  local line1 = "AH: " .. TribalMarket_Format.Money(item.m) .. "  (" .. formatPct(item.m, item.n) .. " vs norm)  " .. verdict
+  local line1 = "AH: " .. TribalMarket_Format.Money(price) .. "  (" .. formatPct(price, norm) .. " vs norm)  " .. verdict .. suffix
 
   local peak = TribalMarket_Format.BlockLabel(item.b)
   local dip = TribalMarket_Format.BlockLabel(item.w)

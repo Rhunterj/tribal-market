@@ -16,6 +16,44 @@ local function playerFaction()
   return nil
 end
 
+-- The player's own Auctionator scans. Auctionator may load after us, so it is looked up at PLAYER_LOGIN and on each use.
+-- Its price for an item is the lowest buyout seen in the player's last scan; lastScanAt (this session only) is when
+-- Auctionator last told us its price database changed.
+local CALLER_ID = "TribalMarket"
+local lastScanAt = nil
+
+local function registerForScans()
+  pcall(function()
+    local v1 = Auctionator.API.v1
+    if type(v1.RegisterForDBUpdate) ~= "function" then return end
+    v1.RegisterForDBUpdate(CALLER_ID, function() lastScanAt = now() end)
+  end)
+end
+
+-- { price, at } when a scan happened this session and Auctionator has a positive price for the item seen today; else nil.
+local function scanFor(itemId)
+  if not lastScanAt then return nil end
+  local ok, price, age = pcall(function()
+    local v1 = Auctionator.API.v1
+    if type(v1.GetAuctionPriceByItemID) ~= "function" or type(v1.GetAuctionAgeByItemID) ~= "function" then return nil end
+    return v1.GetAuctionPriceByItemID(CALLER_ID, itemId), v1.GetAuctionAgeByItemID(CALLER_ID, itemId)
+  end)
+  if ok and type(price) == "number" and price > 0 and age == 0 then
+    return { price = price, at = lastScanAt }
+  end
+  return nil
+end
+
+if CreateFrame then
+  local ok, frame = pcall(CreateFrame, "Frame")
+  if ok and type(frame) == "table" and frame.RegisterEvent and frame.SetScript then
+    frame:RegisterEvent("PLAYER_LOGIN")
+    frame:SetScript("OnEvent", function(self, event)
+      if event == "PLAYER_LOGIN" then registerForScans() end
+    end)
+  end
+end
+
 local function itemIdFromLink(link)
   if type(link) ~= "string" then return nil end
   local id = string.match(link, "item:(%d+)")
@@ -38,7 +76,7 @@ local function addLines(tooltip, tooltipData)
   if not (TribalMarket_Format and tooltip.AddLine) then return end
   local id = itemIdFor(tooltip, tooltipData)
   if not id then return end
-  local line1, line2 = TribalMarket_Format.Lines(TribalMarket_Data, id, now(), playerFaction())
+  local line1, line2 = TribalMarket_Format.Lines(TribalMarket_Data, id, now(), playerFaction(), scanFor(id))
   if not line1 then return end
   tooltip.TribalMarket_added = true
   tooltip:AddLine(line1, COLOR_R, COLOR_G, COLOR_B)

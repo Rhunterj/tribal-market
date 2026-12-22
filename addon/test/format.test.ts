@@ -172,6 +172,76 @@ describe("faction", () => {
   });
 });
 
+describe("Lines with the player's own scan", () => {
+  const SNAP = NOW - 3 * 3600;
+  const ITEM = "[13468] = { m = 842000, n = 713000, nl = 690000, b = 54, w = 9 }";
+  const withScan = (dataExpr: string, scan: string, id = 13468, faction = "nil") =>
+    run(`return TribalMarket_Format.Lines(${dataExpr}, ${id}, ${NOW}, ${faction}, ${scan})`);
+  const scanAt = (price: number, at = SNAP + 1) => `{ price = ${price}, at = ${at} }`;
+
+  it("compares the scan price with nl and marks the line", () => {
+    // 690000 * 1.18 = 814200 -> +18%
+    expect(withScan(fresh(ITEM), scanAt(814200))).toEqual([
+      "AH: 81g 42s  (+18% vs norm)  good time to sell  · your scan",
+      "Peaks Sun 18-21, dips Tue 03-06  · data 3h old",
+    ]);
+  });
+
+  it("judges bad and normal with the same thresholds", () => {
+    expect(withScan(fresh(ITEM), scanAt(600000))[0]).toBe("AH: 60g  (-13% vs norm)  bad time to sell  · your scan");
+    expect(withScan(fresh(ITEM), scanAt(700000))[0]).toBe("AH: 70g  (+1% vs norm)  normal  · your scan");
+  });
+
+  it("uses the exact integer boundary against nl", () => {
+    const data = fresh("[1] = { m = 1, n = 1, nl = 1000 }");
+    expect(withScan(data, scanAt(1100), 1)[0]).toBe("AH: 11s  (+10% vs norm)  good time to sell  · your scan");
+    expect(withScan(data, scanAt(900), 1)[0]).toBe("AH: 9s  (-10% vs norm)  bad time to sell  · your scan");
+    expect(withScan(data, scanAt(1099), 1)[0]).toContain("normal");
+  });
+
+  it("takes thresholds from the data file", () => {
+    const data = `{ generatedAt = ${NOW}, snapshotAt = ${SNAP}, good = 0.05, bad = -0.05, staleHours = 24, items = { [1] = { m = 1, n = 1, nl = 1000 } } }`;
+    expect(withScan(data, scanAt(1050), 1)[0]).toContain("good time to sell");
+  });
+
+  const plain = lines(fresh(ITEM), 13468);
+  it.each([
+    ["no scan", "nil"],
+    ["a scan not newer than the snapshot", scanAt(814200, SNAP)],
+    ["a scan older than the snapshot", scanAt(814200, SNAP - 60)],
+    ["a zero price", scanAt(0)],
+    ["a negative price", scanAt(-5)],
+    ["a non-numeric price", '{ price = "814200", at = ' + (SNAP + 1) + " }"],
+    ["no price", `{ at = ${SNAP + 1} }`],
+    ["no time", "{ price = 814200 }"],
+    ["a non-table scan", "814200"],
+  ])("falls back to the snapshot price with %s", (_name, scan) => {
+    expect(withScan(fresh(ITEM), scan)).toEqual(plain);
+    expect(plain[0]).toBe("AH: 84g 20s  (+18% vs norm)  good time to sell");
+  });
+
+  it("falls back when the item has no nl (older data file), or a non-positive one", () => {
+    const old = lines(fresh("[13468] = { m = 842000, n = 713000, b = 54, w = 9 }"), 13468);
+    expect(withScan(fresh("[13468] = { m = 842000, n = 713000, b = 54, w = 9 }"), scanAt(814200))).toEqual(old);
+    expect(withScan(fresh("[13468] = { m = 842000, n = 713000, nl = 0, b = 54, w = 9 }"), scanAt(814200))).toEqual(old);
+    expect(withScan(fresh("[13468] = { m = 842000, n = 713000, nl = -3, b = 54, w = 9 }"), scanAt(814200))).toEqual(old);
+  });
+
+  it("uses generatedAt as the snapshot time when snapshotAt is missing", () => {
+    const data = `{ generatedAt = ${NOW - 3600}, good = 0.10, bad = -0.10, staleHours = 24, items = { ${ITEM} } }`;
+    expect(withScan(data, scanAt(814200, NOW - 3600 + 1))[0]).toContain("· your scan");
+    expect(withScan(data, scanAt(814200, NOW - 3600))[0]).not.toContain("your scan");
+  });
+
+  it("still shows the stale line, nothing for other factions or missing items", () => {
+    const stale = `{ generatedAt = ${NOW}, snapshotAt = ${NOW - 30 * 3600}, good = 0.10, bad = -0.10, staleHours = 24, items = { ${ITEM} } }`;
+    expect(withScan(stale, scanAt(814200, NOW))).toEqual(["AH data is 30h old. Run the sync script."]);
+    const horde = `{ ${header(SNAP)}, faction = "Horde", items = { ${ITEM} } }`;
+    expect(withScan(horde, scanAt(814200), 13468, '"Alliance"')).toEqual([undefined]);
+    expect(withScan(fresh(ITEM), scanAt(814200), 999)).toEqual([undefined]);
+  });
+});
+
 describe("Status", () => {
   const status = (dataExpr: string, faction = "nil") => run(`return TribalMarket_Format.Status(${dataExpr}, ${NOW}, ${faction})`);
 
