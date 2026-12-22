@@ -15,3 +15,15 @@ export function houseId(): number {
   if (!raw || !Number.isInteger(id)) throw new Error(`HOUSE_ID must be an integer, got ${JSON.stringify(raw)}`);
   return id;
 }
+
+const FACTIONS = ["Horde", "Alliance", "Neutral"] as const;
+export type Faction = (typeof FACTIONS)[number];
+
+/** The faction of HOUSE_ID's auction house, as the game's UnitFactionGroup names it (FACTION, default Horde). */
+export function faction(): Faction {
+  const raw = process.env.FACTION;
+  if (!raw) return "Horde";
+  const found = FACTIONS.find((f) => f === raw);
+  if (!found) throw new Error(`FACTION must be one of ${FACTIONS.join(", ")}, got ${JSON.stringify(raw)}`);
+  return found;
+}

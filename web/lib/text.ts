@@ -1,11 +1,13 @@
-import { blockLabel, CONFIG, type NowVerdict } from "@wowah/core";
+import { blockLabel, CONFIG, isHouseStale, type NowVerdict } from "@wowah/core";
 import { formatMoney, formatPct } from "./format";
 
-export const VERDICT_BADGE: Record<NowVerdict, string> = {
+/** Badge copy. A stale house shows no badge at all. */
+export const VERDICT_BADGE: Record<Exclude<NowVerdict, "stale">, string> = {
   good: "GOOD TIME TO SELL",
   bad: "BAD TIME TO SELL",
   normal: "NORMAL",
   insufficient: "NOT ENOUGH DATA",
+  unlisted: "NOT LISTED",
 };
 
 export function itemName(item: { id: number; name: string | null }): string {
@@ -18,10 +20,33 @@ export function qualityColor(quality: number | null): string {
   return QUALITY_COLORS[quality ?? 1] ?? QUALITY_COLORS[1]!;
 }
 
-/** "Listed at 84g 20s (+18% vs 14-day norm)"; no percentage claim without a verdict. */
-export function verdictLine(price: number | null, pct: number | null): string {
+type PriceState = { verdict: NowVerdict; latestMarket: number | null; latestAt: string | Date | null; pct: number | null };
+
+/**
+ * The item page's price sentence: "Listed at 84g 20s (+18% vs 14-day norm)" for an item listed now (no percentage claim
+ * without a verdict); "Not listed right now. Last listed at 12g, 22 Dec 14:00." for one missing from the latest snapshot;
+ * "Last seen at ..." when the house's data is stale.
+ */
+export function verdictLine(row: PriceState): string {
+  const price = row.latestMarket;
+  const when = row.latestAt === null ? null : hourLabel(new Date(row.latestAt).getTime());
+  if (row.verdict === "stale") return price === null || when === null ? "Not listed in the latest hour" : `Last seen at ${formatMoney(price)}, ${when}`;
+  if (row.verdict === "unlisted") return price === null || when === null ? "Not listed right now." : `Not listed right now. Last listed at ${formatMoney(price)}, ${when}.`;
   if (price === null) return "Not listed in the latest hour";
-  return pct === null ? `Listed at ${formatMoney(price)}` : `Listed at ${formatMoney(price)} (${formatPct(pct)} vs 14-day norm)`;
+  return row.pct === null ? `Listed at ${formatMoney(price)}` : `Listed at ${formatMoney(price)} (${formatPct(row.pct)} vs 14-day norm)`;
+}
+
+/** The short price cell of an item row: "listed at" only for an item on the auction house now. */
+export function priceText(row: { verdict: NowVerdict; latestMarket: number | null }): string {
+  if (row.latestMarket === null || row.verdict === "unlisted") return "not listed";
+  if (row.verdict === "stale") return `last seen ${formatMoney(row.latestMarket)}`;
+  return `listed at ${formatMoney(row.latestMarket)}`;
+}
+
+/** "Data is 26 h old. Collection may have stopped." once the house's last hour is older than CONFIG.staleHours; else null. */
+export function staleBanner(lastHour: Date | null, now: Date): string | null {
+  if (lastHour === null || !isHouseStale(lastHour, now)) return null;
+  return `Data is ${ageSpan(lastHour, now)} old. Collection may have stopped.`;
 }
 
 const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
@@ -43,13 +68,19 @@ export function collectingNote(firstHour: Date | null): string {
   return `${firstHour ? `Collecting since ${dayMonth.format(firstHour)}` : "No data collected yet"}. ${needs}`;
 }
 
-export function ageText(then: Date, now: Date): string {
+/** "10 min", "3 h", "3 days"; null under a minute. */
+function ageSpan(then: Date, now: Date): string | null {
   const minutes = Math.floor((now.getTime() - then.getTime()) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1) return null;
+  if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours} h ago`;
-  return `${Math.floor(hours / 24)} days ago`;
+  if (hours < 48) return `${hours} h`;
+  return `${Math.floor(hours / 24)} days`;
+}
+
+export function ageText(then: Date, now: Date): string {
+  const span = ageSpan(then, now);
+  return span === null ? "just now" : `${span} ago`;
 }
 
 export function historyText(weeksOfData: number): string {

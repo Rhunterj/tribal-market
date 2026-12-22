@@ -1,5 +1,5 @@
 import { nowVerdict, type NowVerdict } from "@wowah/core";
-import type { ItemSummary } from "@wowah/core/db";
+import type { HouseInfo, ItemSummary } from "@wowah/core/db";
 
 /** JSON-safe item row with its "now" verdict, as the home page and /api/items hand it to the browser. */
 export type ItemRow = {
@@ -14,8 +14,9 @@ export type ItemRow = {
   pct: number | null;
 };
 
-export function toRow(item: ItemSummary, hoursObserved14d: number): ItemRow {
-  const { verdict, pct } = nowVerdict({ ...item, hoursObserved14d });
+/** The item's verdict judged against the house's last observed hour and listed-hours window, at request time `now`. */
+export function toRow(item: ItemSummary, house: Pick<HouseInfo, "lastHour" | "hoursObserved14d">, now: Date): ItemRow {
+  const { verdict, pct } = nowVerdict({ ...item, hoursObserved14d: house.hoursObserved14d, lastHour: house.lastHour, now });
   return {
     id: item.id,
     name: item.name,

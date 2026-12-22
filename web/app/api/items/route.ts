@@ -18,6 +18,7 @@ export async function GET(request: Request) {
       ? await getItemStates(db(), house, parseIds(idsParam))
       : await searchItems(db(), house, params.get("q") ?? "", SEARCH_LIMIT);
   if (items.length === 0) return Response.json([]);
-  const { hoursObserved14d } = await getHouseInfo(db(), house, new Date());
-  return Response.json(items.map((item) => toRow(item, hoursObserved14d)));
+  const now = new Date();
+  const info = await getHouseInfo(db(), house, now);
+  return Response.json(items.map((item) => toRow(item, info, now)));
 }

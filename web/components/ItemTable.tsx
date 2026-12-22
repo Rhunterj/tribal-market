@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { formatMoney, formatPct } from "@/lib/format";
+import { formatPct } from "@/lib/format";
 import type { ItemRow } from "@/lib/rows";
-import { itemName, qualityColor } from "@/lib/text";
+import { itemName, priceText, qualityColor } from "@/lib/text";
 import VerdictBadge from "./VerdictBadge";
 import styles from "./ItemTable.module.css";
 
-/** Item rows: name, listed-at price, percentage against the norm (only with a verdict), badge. Used server- and client-side. */
+/** Item rows: name, price ("listed at" only when listed now), percentage against the norm (only with a verdict), badge. Used server- and client-side. */
 export default function ItemTable({ rows }: { rows: ItemRow[] }) {
   return (
     <ul className={styles.list}>
@@ -14,9 +14,9 @@ export default function ItemTable({ rows }: { rows: ItemRow[] }) {
           <Link href={`/item/${row.id}`} className={styles.name} style={{ color: qualityColor(row.quality) }}>
             {itemName(row)}
           </Link>
-          <span className={styles.price}>{row.latestMarket === null ? "not listed" : `listed at ${formatMoney(row.latestMarket)}`}</span>
+          <span className={styles.price}>{priceText(row)}</span>
           <span className={styles.pct}>{row.pct === null ? "" : `${formatPct(row.pct)} vs norm`}</span>
-          <VerdictBadge verdict={row.verdict} />
+          {row.verdict === "stale" ? <span /> /* keeps the grid cell */ : <VerdictBadge verdict={row.verdict} />}
         </li>
       ))}
     </ul>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ageText, chartSummary, collectingNote, coverageText, dayLabel, hourLabel, historyText, itemName, qualityColor, rhythmSentence, VERDICT_BADGE, verdictLine } from "./text";
+import type { NowVerdict } from "@wowah/core";
+import { ageText, chartSummary, collectingNote, coverageText, dayLabel, hourLabel, historyText, itemName, priceText, qualityColor, rhythmSentence, staleBanner, VERDICT_BADGE, verdictLine } from "./text";
 
 describe("itemName", () => {
   it("uses the name when known", () => expect(itemName({ id: 5, name: "Black Lotus" })).toBe("Black Lotus"));
@@ -13,18 +14,49 @@ describe("VERDICT_BADGE", () => {
       bad: "BAD TIME TO SELL",
       normal: "NORMAL",
       insufficient: "NOT ENOUGH DATA",
+      unlisted: "NOT LISTED",
     });
   });
 });
 
 describe("verdictLine", () => {
+  const at = "2026-12-22T13:00:00Z"; // 14:00 in Paris
+  const row = (verdict: NowVerdict, latestMarket: number | null, pct: number | null, latestAt: string | null = at) => ({ verdict, latestMarket, latestAt, pct });
   it("states price and percentage against the 14-day norm", () => {
-    expect(verdictLine(842000, 0.184)).toBe("Listed at 84g 20s (+18% vs 14-day norm)");
+    expect(verdictLine(row("good", 842000, 0.184))).toBe("Listed at 84g 20s (+18% vs 14-day norm)");
   });
   it("makes no percentage claim without a verdict", () => {
-    expect(verdictLine(842000, null)).toBe("Listed at 84g 20s");
+    expect(verdictLine(row("insufficient", 842000, null))).toBe("Listed at 84g 20s");
   });
-  it("handles no listing", () => expect(verdictLine(null, null)).toBe("Not listed in the latest hour"));
+  it("says an unlisted item is not listed, with its last listing and when", () => {
+    expect(verdictLine(row("unlisted", 120000, null))).toBe("Not listed right now. Last listed at 12g, 22 Dec 14:00.");
+    expect(verdictLine(row("unlisted", null, null, null))).toBe("Not listed right now.");
+  });
+  it("calls the price last seen when the house's data is stale", () => {
+    expect(verdictLine(row("stale", 120000, null))).toBe("Last seen at 12g, 22 Dec 14:00");
+    expect(verdictLine(row("stale", null, null, null))).toBe("Not listed in the latest hour");
+  });
+});
+
+describe("priceText", () => {
+  const row = (verdict: NowVerdict, latestMarket: number | null) => ({ verdict, latestMarket });
+  it("says listed at only for an item that is listed now", () => {
+    expect(priceText(row("good", 842000))).toBe("listed at 84g 20s");
+    expect(priceText(row("insufficient", 842000))).toBe("listed at 84g 20s");
+    expect(priceText(row("unlisted", 842000))).toBe("not listed");
+    expect(priceText(row("stale", 842000))).toBe("last seen 84g 20s");
+    expect(priceText(row("stale", null))).toBe("not listed");
+  });
+});
+
+describe("staleBanner", () => {
+  const last = new Date("2026-12-20T10:00:00Z");
+  it("warns once the house's last hour is older than staleHours", () => {
+    expect(staleBanner(last, new Date("2026-12-21T10:00:00Z"))).toBeNull();
+    expect(staleBanner(last, new Date("2026-12-21T12:00:00Z"))).toBe("Data is 26 h old. Collection may have stopped.");
+    expect(staleBanner(last, new Date("2026-12-23T10:00:00Z"))).toBe("Data is 3 days old. Collection may have stopped.");
+  });
+  it("is silent without any data", () => expect(staleBanner(null, last)).toBeNull());
 });
 
 describe("rhythmSentence", () => {

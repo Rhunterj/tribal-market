@@ -7,11 +7,11 @@ import RhythmHeatmap from "@/components/RhythmHeatmap";
 import VerdictBadge from "@/components/VerdictBadge";
 import WatchButton from "@/components/WatchButton";
 import { withDayGaps } from "@/lib/daily";
-import { db, houseId } from "@/lib/db";
+import { db, faction, houseId } from "@/lib/db";
 import { parseItemId } from "@/lib/ids";
 import { toRow } from "@/lib/rows";
 import { heatmapStatus } from "@/lib/heat";
-import { collectingNote, coverageText, dayLabel, hourLabel, itemName, qualityColor, rhythmSentence, verdictLine } from "@/lib/text";
+import { collectingNote, coverageText, dayLabel, hourLabel, itemName, qualityColor, rhythmSentence, staleBanner, verdictLine } from "@/lib/text";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +24,8 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
   if (!detail) notFound();
 
   const { summary, rhythm } = detail;
-  const row = toRow(summary, house.hoursObserved14d);
+  const row = toRow(summary, house, now);
+  const banner = staleBanner(house.lastHour, now);
   const windows = rhythm ? rhythmWindows({ ...rhythm, weeksOfData: house.weeksOfData }) : null;
 
   // Hours before the first recorded listing are not "gaps", just time before collection began.
@@ -51,15 +52,20 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
         <Link href="/" className="brand">
           WowAH
         </Link>
-        <span className="muted">Horde auction house</span>
+        <span className="muted">{faction()} auction house</span>
       </header>
+      {banner && (
+        <p className="banner" role="alert">
+          {banner}
+        </p>
+      )}
 
       <div className="itemHead">
         <h1 style={{ color: qualityColor(summary.quality) }}>{itemName(summary)}</h1>
         <WatchButton id={id} />
       </div>
       <div className="verdictRow">
-        <span>{verdictLine(row.latestMarket, row.pct)}</span>
+        <span>{verdictLine(row)}</span>
         <VerdictBadge verdict={row.verdict} />
       </div>
       <p>{rhythmSentence(windows)}</p>
