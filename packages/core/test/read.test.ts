@@ -147,6 +147,16 @@ describe("searchItems", () => {
     expect(await ids("wizard zzz")).toEqual([]);
   });
 
+  it("finds an item Blizzard has no name for by its number, as the site labels it", async () => {
+    const db = await fixture();
+    const ids = async (q: string) => (await searchItems(db, HOUSE, q, 20)).map((i) => i.id);
+    expect(await ids("#100")).toEqual([100]);
+    expect(await ids("item #100")).toEqual([100]);
+    expect(await ids("item 10")).toEqual([100]);
+    expect(await ids("100")).toEqual([7000, 100]); // "Holy_Water 100%" is a named match and sorts before the unnamed one
+    expect(await ids("13468")).toEqual([]); // a named item is found by its name, not its number
+  });
+
   it("only returns items tracked for the house", async () => {
     const db = await fixture();
     expect(await searchItems(db, 99, "lotus", 20)).toEqual([]);

@@ -98,7 +98,8 @@ export async function searchItems(db: Db, houseId: number, q: string, limit: num
   const tokens = searchTokens(q);
   if (tokens.length === 0) return [];
   // Every word must appear in the name, compared without apostrophes. $1 house, $2 limit, $3 prefix of the first word, $4.. words.
-  const plainName = `replace(i.name, '''', '')`;
+  // An item Blizzard has no name for is searched under the label the site shows for it, "Item #<id>".
+  const plainName = `replace(coalesce(i.name, 'Item #' || s.item_id), '''', '')`;
   const where = tokens.map((_, n) => `${plainName} ILIKE $${n + 4} ESCAPE '\\'`).join(" AND ");
   const { rows } = await db.query<SummaryRow>(
     // Names that start with the first word come first: that is what someone typing a name expects to see suggested.
