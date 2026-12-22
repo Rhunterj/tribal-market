@@ -1,5 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { reduceListings } from "../src/reduce.js";
+import { parseSnapshot } from "../src/parse.js";
+import commodities from "./fixtures/house-commodities.json" with { type: "json" };
+import items from "./fixtures/house-items.json" with { type: "json" };
 import type { Listing } from "../src/types.js";
 
 const L = (itemId: number, unitPrice: number | null, quantity: number, hasVariant = false): Listing => ({
@@ -43,6 +46,15 @@ describe("reduceListings", () => {
       quantity: 1,
       auctions: 1,
     });
+  });
+
+  test("fixture data reduces to integer prices", () => {
+    const points = [...reduceListings([...parseSnapshot(items), ...parseSnapshot(commodities)]).values()];
+    expect(points.length).toBeGreaterThan(0);
+    for (const p of points) {
+      expect(Number.isInteger(p.low)).toBe(true);
+      expect(Number.isInteger(p.market)).toBe(true);
+    }
   });
 
   test("keeps items separate and handles an empty input", () => {

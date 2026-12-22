@@ -27,6 +27,16 @@ describe("parseSnapshot", () => {
     expect(parseSnapshot(body)[0]).toMatchObject({ unitPrice: Math.round(1000 / 3), quantity: 3 });
   });
 
+  test("a fractional unit_price is rounded to a whole copper amount", () => {
+    const body = { auctions: [{ id: 1, item: { id: 7 }, unit_price: 199.5, quantity: 2 }] };
+    expect(parseSnapshot(body)[0]!.unitPrice).toBe(200);
+  });
+
+  test("the largest int4 price is accepted", () => {
+    const body = { auctions: [{ id: 1, item: { id: 7 }, unit_price: 2_147_483_647, quantity: 1 }] };
+    expect(parseSnapshot(body)[0]!.unitPrice).toBe(2_147_483_647);
+  });
+
   test("bid-only listings have no unit price", () => {
     const bidOnly = items.auctions.map((a, i) => [a, i] as const).filter(([a]) => !("buyout" in a));
     expect(bidOnly).toHaveLength(3);
@@ -79,6 +89,10 @@ describe("parseSnapshot", () => {
     ["negative buyout", { id: 1, item: { id: 1 }, buyout: -5, quantity: 1 }],
     ["string buyout", { id: 1, item: { id: 1 }, buyout: "5", quantity: 1 }],
     ["zero unit_price", { id: 1, item: { id: 1 }, unit_price: 0, quantity: 1 }],
+    ["buyout that rounds to zero per unit", { id: 1, item: { id: 1 }, buyout: 1, quantity: 3 }],
+    ["unit_price that rounds to zero", { id: 1, item: { id: 1 }, unit_price: 0.4, quantity: 1 }],
+    ["unit_price beyond int4", { id: 1, item: { id: 1 }, unit_price: 3_000_000_000, quantity: 1 }],
+    ["buyout per unit beyond int4", { id: 1, item: { id: 1 }, buyout: 3_000_000_000, quantity: 1 }],
     ["null row", null],
   ])("skips a listing with %s", (_name, bad) => {
     const auctions = [...Array.from({ length: 199 }, (_, i) => good(i)), bad];
