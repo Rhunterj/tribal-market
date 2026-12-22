@@ -21,8 +21,8 @@ function load(source: string) {
 
 describe("renderAddonData", () => {
   const rows = [
-    { id: 2589, market: 310, median: 300, best: null, worst: null },
-    { id: 13468, market: 842000, median: 713000, best: 54, worst: 9 },
+    { id: 2589, market: 310, median: 300, nl: null, best: null, worst: null },
+    { id: 13468, market: 842000, median: 713000, nl: 690000, best: 54, worst: 9 },
   ];
 
   it("round-trips through a Lua interpreter", () => {
@@ -67,7 +67,7 @@ describe("renderAddonData", () => {
   });
 
   it("writes integers only", () => {
-    const text = renderAddonData([{ id: 1, market: 10.6, median: 9.4, best: 3.2, worst: 4 }], meta);
+    const text = renderAddonData([{ id: 1, market: 10.6, median: 9.4, nl: null, best: 3.2, worst: 4 }], meta);
     expect(text).toContain("[1] = { m = 11, n = 9, b = 3, w = 4 }");
   });
 
@@ -76,5 +76,27 @@ describe("renderAddonData", () => {
     expect(text).toContain("items = {}");
     const get = load(text);
     expect(get("next(TribalMarket_Data.items) == nil and 'empty' or 'full'")).toBe("empty");
+  });
+});
+
+describe("renderAddonData nl (median of the lowest buyout)", () => {
+  const row = (nl: number | null) => ({ id: 13468, market: 842000, median: 713000, nl, best: 54, worst: 9 });
+  const meta2 = { generatedAt: 1798000000, snapshotAt: 1797998400, houseId: 2 };
+
+  it("writes nl between n and b", () => {
+    const text = renderAddonData([row(690000)], meta2);
+    expect(text).toContain("[13468] = { m = 842000, n = 713000, nl = 690000, b = 54, w = 9 },");
+  });
+
+  it("round-trips through Lua and keeps the file's wrapper intact", () => {
+    const text = renderAddonData([row(690000)], meta2);
+    expect(text).toMatch(/^TribalMarket_Data = \{\n[\s\S]*\n\}\n$/);
+    expect(load(text)("TribalMarket_Data.items[13468].nl")).toBe(690000);
+  });
+
+  it.each([null, 0, -5, 12.5, Number.NaN, Number.POSITIVE_INFINITY])("omits nl when it is %s", (nl) => {
+    const text = renderAddonData([row(nl)], meta2);
+    expect(text).toContain("[13468] = { m = 842000, n = 713000, b = 54, w = 9 },");
+    expect(text).not.toContain("nl");
   });
 });

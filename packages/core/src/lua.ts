@@ -15,6 +15,7 @@ export function renderAddonData(rows: AddonRow[], meta: { generatedAt: number; s
     .sort((a, b) => a.id - b.id)
     .map((r) => {
       const fields = [`m = ${int(r.market)}`, `n = ${int(r.median)}`];
+      if (Number.isInteger(r.nl) && r.nl! > 0) fields.push(`nl = ${int(r.nl!)}`);
       if (r.best !== null && r.worst !== null) fields.push(`b = ${int(r.best)}`, `w = ${int(r.worst)}`);
       return `    [${int(r.id)}] = { ${fields.join(", ")} },`;
     });
