@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import { applySchema, getCrafts, listProfessions, refreshState, saveRecipes, upsertItems, writeHour, type Db } from "../src/db/index.js";
+import { pgliteDb } from "../src/testing.js";
+import type { ItemPoint } from "../src/types.js";
+
+const HOUSE = 1;
+const NOW = new Date("2026-12-21T12:00:00Z");
+const HOUR = 3600_000;
+const pt = (market: number): ItemPoint => ({ market, low: market - 1, quantity: 10, auctions: 1 });
+
+async function fixture(days: number): Promise<Db> {
+  const db = await pgliteDb();
+  await applySchema(db);
+  await upsertItems(db, [
+    { id: 2454, name: "Elixir", quality: 1, icon: null },
+    { id: 2449, name: "Earthroot", quality: 1, icon: null },
+    { id: 3371, name: "Empty Vial", quality: 1, icon: null, vendorPrice: 20 },
+    { id: 9999, name: "Mystery", quality: 1, icon: null },
+  ]);
+  await saveRecipes(
+    db,
+    [
+      { id: 1, professionId: 171, professionName: "Alchemy", name: "Profitable", craftedItemId: 2454, craftedQuantity: 1, reagents: [{ itemId: 2449, quantity: 1 }, { itemId: 3371, quantity: 1 }] },
+      { id: 2, professionId: 171, professionName: "Alchemy", name: "Unpriceable", craftedItemId: 2454, craftedQuantity: 1, reagents: [{ itemId: 9999, quantity: 1 }] },
+    ],
+    [],
+    NOW,
+  );
+  const end = Math.floor(NOW.getTime() / HOUR) * HOUR;
+  for (let t = end - days * 24 * HOUR; t <= end; t += HOUR) {
+    // a weekly pattern, so a pattern exists once there are 3 weeks
+    const h = new Date(t).getUTCHours();
+    const wobble = h < 12 ? 0 : 100;
+    const points = new Map<number, ItemPoint>([
+      [2454, pt(1000 + wobble)],
+      [2449, pt(300 + wobble / 10)],
+    ]);
+    await writeHour(db, { houseId: HOUSE, kind: "items", hour: new Date(t), lastModified: new Date(t), points });
+  }
+  await refreshState(db, HOUSE, NOW);
+  return db;
+}
+
+describe("listProfessions", () => {
+  it("lists professions with their recipe counts", async () => {
+    const db = await fixture(2);
+    expect(await listProfessions(db)).toEqual([{ id: 171, name: "Alchemy", recipes: 2 }]);
+  });
+});
+
+describe("getCrafts", () => {
+  it("returns the profitable recipe first and the unpriceable one last", async () => {
+    const db = await fixture(2);
+    const { crafts, house } = await getCrafts(db, HOUSE, [171], NOW);
+    expect(crafts.map((c) => c.name)).toEqual(["Profitable", "Unpriceable"]);
+    expect(house.lastHour).toEqual(NOW);
+    const [good, bad] = crafts;
+    expect(good!.profit).not.toBeNull();
+    expect(good!.cost).toBe(good!.ingredients[0]!.unitPrice! + 20);
+    expect(good!.productName).toBe("Elixir");
+    expect(bad!.profit).toBeNull();
+    expect(bad!.reason).toEqual({ kind: "no-price", itemId: 9999, name: "Mystery" });
+  });
+
+  it("returns nothing for no professions, or one without recipes", async () => {
+    const db = await fixture(2);
+    expect((await getCrafts(db, HOUSE, [], NOW)).crafts).toEqual([]);
+    expect((await getCrafts(db, HOUSE, [999], NOW)).crafts).toEqual([]);
+  });
+
+  it("has no timings with under 3 weeks of data", async () => {
+    const db = await fixture(2);
+    const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
+    for (const c of crafts) {
+      expect(c.sell).toEqual({ missing: "history" });
+      if (c.name === "Profitable") expect(c.buy).toEqual({ missing: "history" }); // the other has no auction-sourced ingredient
+      for (const i of c.ingredients.filter((x) => x.source === "auction")) expect(i.buy).toEqual({ missing: "history" });
+    }
+  });
+
+  it("derives block timings once there are 3 weeks of data", async () => {
+    const db = await fixture(22);
+    const ratio = (slot: number) => (Math.floor(slot / 3) === 54 ? 1.2 : Math.floor(slot / 3) === 9 ? 0.9 : 1.0);
+    for (const id of [2454, 2449]) {
+      await db.query("INSERT INTO rhythm (item_id, house_id, ratio_sum, n) VALUES ($1, $2, $3::real[], $4::smallint[])", [
+        id,
+        HOUSE,
+        Array.from({ length: 168 }, (_, slot) => 4 * ratio(slot)),
+        Array.from({ length: 168 }, () => 4),
+      ]);
+    }
+    const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
+    const good = crafts[0]!;
+    expect(good.sell).toEqual({ block: 54 });
+    expect(good.buy).toEqual({ block: 9 });
+    expect(good.ingredients.map((i) => i.buy)).toEqual([{ block: 9 }, { missing: "pattern" }]);
+    expect(crafts[1]!.ingredients[0]!.buy).toEqual({ missing: "pattern" }); // Mystery has no rhythm row, enough weeks
+  });
+
+  it("gives no profit for a stale house", async () => {
+    const db = await fixture(2);
+    const { crafts } = await getCrafts(db, HOUSE, [171], new Date(NOW.getTime() + 100 * HOUR));
+    expect(crafts.every((c) => c.profit === null && c.reason?.kind === "stale")).toBe(true);
+  });
+});
