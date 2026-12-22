@@ -6,7 +6,7 @@ const LAST_HOUR = new Date("2026-12-22T10:00:00Z");
 const HOUR = 3600_000;
 
 describe("nowVerdict", () => {
-  const base = { daysOfData: 20, hoursListed14d: 300, hoursObserved14d: 336, latestAt: LAST_HOUR, lastHour: LAST_HOUR, listedAnchor: LAST_HOUR, now: null };
+  const base = { daysOfData: 20, hoursListed14d: 300, hoursObserved14d: 336, latestAt: LAST_HOUR, dataHour: LAST_HOUR, listedAnchor: LAST_HOUR, now: null };
 
   it("is good at +10% and bad at -10%, inclusive", () => {
     const good = nowVerdict({ ...base, latestMarket: 1100, median14: 1000 });
@@ -41,12 +41,12 @@ describe("nowVerdict", () => {
 
   it("judges 'listed' against the hour the state was refreshed to, not the house's last observed hour", () => {
     // hour_log is two hours ahead of every latest_at (one snapshot kind failed, or the refresh lags): nothing is known about the items.
-    const ahead = { ...base, lastHour: new Date(LAST_HOUR.getTime() + 2 * HOUR), latestMarket: 1200, median14: 1000 };
+    const ahead = { ...base, latestMarket: 1200, median14: 1000 }; // the house's last observed hour is not an input here at all
     expect(nowVerdict(ahead).verdict).toBe("good");
     // An item two hours behind the newest latest_at is unlisted.
     expect(nowVerdict({ ...ahead, latestAt: new Date(LAST_HOUR.getTime() - 2 * HOUR) })).toEqual({ verdict: "unlisted", pct: null });
-    // The house's last observed hour still decides staleness.
-    expect(nowVerdict({ ...ahead, now: new Date(ahead.lastHour.getTime() + 24 * HOUR + 1) })).toEqual({ verdict: "stale", pct: null });
+    // Staleness is the age of the hour the prices come from (dataHour).
+    expect(nowVerdict({ ...ahead, now: new Date(LAST_HOUR.getTime() + 24 * HOUR + 1) })).toEqual({ verdict: "stale", pct: null });
   });
 
   it("says unlisted rather than not enough data for a thin item that is gone", () => {
@@ -71,7 +71,7 @@ describe("isHouseStale", () => {
 });
 
 describe("nowVerdict listing coverage", () => {
-  const base = { daysOfData: 20, hoursListed14d: 300, hoursObserved14d: 336, latestAt: LAST_HOUR, lastHour: LAST_HOUR, listedAnchor: LAST_HOUR, now: null };
+  const base = { daysOfData: 20, hoursListed14d: 300, hoursObserved14d: 336, latestAt: LAST_HOUR, dataHour: LAST_HOUR, listedAnchor: LAST_HOUR, now: null };
 
   it("is insufficient with too little history or listing coverage", () => {
     expect(nowVerdict({ ...base, daysOfData: 2, latestMarket: 2000, median14: 1000 }).verdict).toBe("insufficient");

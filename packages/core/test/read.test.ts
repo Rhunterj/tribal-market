@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CONFIG } from "../src/config.js";
-import { applySchema, getAddonRows, getHouseInfo, getItemDetail, getItemStates, getMovers, refreshState, searchItems, upsertItems, writeHour, type Db } from "../src/db/index.js";
+import { applySchema, getAddonRows, getHouseInfo, getItemDetail, getItemStates, getMovers, refreshState, snapshotAtSeconds, searchItems, upsertItems, writeHour, type Db } from "../src/db/index.js";
+import { isHouseStale } from "../src/verdict.js";
 import { pgliteDb } from "../src/testing.js";
 import type { ItemPoint } from "../src/types.js";
 
@@ -78,11 +79,34 @@ describe("getHouseInfo", () => {
     const info = await getHouseInfo(db, HOUSE, new Date(NOW.getTime() + 2 * HOUR));
     expect(info.lastHour).toEqual(new Date(NOW.getTime() + 2 * HOUR));
     expect(info.stateHour).toEqual(NOW);
+    expect(info.dataHour).toEqual(NOW); // data age is the age of the prices, not of the last observed hour
+  });
+
+  it("falls back to the last observed hour for the data hour when there is no state at all", async () => {
+    const db = await pgliteDb();
+    await applySchema(db);
+    await db.query("INSERT INTO hour_log (house_id, hour) VALUES ($1, $2::timestamptz)", [HOUSE, NOW.toISOString()]);
+    const info = await getHouseInfo(db, HOUSE, NOW);
+    expect(info).toMatchObject({ stateHour: null, dataHour: NOW });
+  });
+
+  it("lets the data age grow, and the house go stale, while hour_log advances over a frozen state", async () => {
+    const db = await fixture();
+    await logHoursAhead(db, 30); // writeHour keeps succeeding, refreshState keeps failing
+    const later = new Date(NOW.getTime() + 30 * HOUR);
+    const info = await getHouseInfo(db, HOUSE, later);
+    expect(info.lastHour).toEqual(later);
+    expect(info.dataHour).toEqual(NOW);
+    expect(isHouseStale(info.dataHour, later)).toBe(true); // 30 h > CONFIG.staleHours
+    expect(isHouseStale(info.dataHour, new Date(NOW.getTime() + CONFIG.staleHours * HOUR))).toBe(false);
+    // the addon file's snapshotAt is the hour of the prices, in seconds
+    expect(snapshotAtSeconds(info)).toBe(NOW.getTime() / 1000);
+    expect(snapshotAtSeconds({ dataHour: null })).toBe(0);
   });
 
   it("is empty for an unknown house", async () => {
     const db = await fixture();
-    expect(await getHouseInfo(db, 99, NOW)).toEqual({ firstHour: null, lastHour: null, stateHour: null, hoursObserved14d: 0, weeksOfData: 0 });
+    expect(await getHouseInfo(db, 99, NOW)).toEqual({ firstHour: null, lastHour: null, stateHour: null, dataHour: null, hoursObserved14d: 0, weeksOfData: 0 });
   });
 });
 
@@ -164,6 +188,14 @@ describe("getAddonRows", () => {
     expect(lotus.median).toBe(1000);
     expect(lotus.nl).toBe(999); // the fixture's lowest buyout is market - 1
     expect(rows.find((r) => r.id === 7000)!.nl).toBe(499);
+  });
+
+  it("still works, with null nl, against an item_state table that lacks median_low14 (web deployed before the collector's first run)", async () => {
+    const db = await fixture();
+    await db.query("ALTER TABLE item_state DROP COLUMN median_low14");
+    const { rows } = await getAddonRows(db, HOUSE, NOW);
+    expect(rows.map((r) => r.id).sort((a, b) => a - b)).toEqual([100, 7000, 13463, 13468]);
+    expect(rows.every((r) => r.nl === null)).toBe(true);
   });
 
   it("gives a null nl for an item whose state row has no lowest-buyout median", async () => {

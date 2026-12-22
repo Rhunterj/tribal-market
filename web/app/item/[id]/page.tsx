@@ -25,7 +25,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
 
   const { summary, rhythm } = detail;
   const row = toRow(summary, house, now);
-  const banner = staleBanner(house.lastHour, now);
+  const banner = staleBanner(house.dataHour, now);
   const windows = rhythm ? rhythmWindows({ ...rhythm, weeksOfData: house.weeksOfData }) : null;
 
   // Hours before the first recorded listing are not "gaps", just time before collection began.

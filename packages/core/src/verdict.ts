@@ -22,9 +22,9 @@ export function isCurrentlyListed(latestAt: Date | null, anchor: Date | null): b
 
 /**
  * The one "now vs norm" verdict, used by the web badge, /api/items, movers and the addon file.
- * `lastHour` is the house's last observed hour (staleness); `listedAnchor` is the newest latest_at of the house's
- * item_state, the hour the state was refreshed to (listed or not): a snapshot kind that failed, or a lagging refresh,
- * moves lastHour but not what is known about the items. `now` is the request time, or null to leave staleness to the
+ * `dataHour` is the hour the prices come from (staleness; HouseInfo.dataHour); `listedAnchor` is the newest latest_at of
+ * the house's item_state, the hour the state was refreshed to (listed or not): a snapshot kind that failed, or a lagging
+ * refresh, moves the last observed hour but not what is known about the items. `now` is the request time, or null to leave staleness to the
  * consumer (the addon file: the game judges the file's age itself).
  */
 export function nowVerdict(s: {
@@ -34,11 +34,11 @@ export function nowVerdict(s: {
   daysOfData: number;
   hoursListed14d: number;
   hoursObserved14d: number;
-  lastHour: Date | null;
+  dataHour: Date | null;
   listedAnchor: Date | null;
   now: Date | null;
 }): { verdict: NowVerdict; pct: number | null } {
-  if (s.now !== null && isHouseStale(s.lastHour, s.now)) return { verdict: "stale", pct: null };
+  if (s.now !== null && isHouseStale(s.dataHour, s.now)) return { verdict: "stale", pct: null };
   const { latestMarket, median14 } = s;
   if (latestMarket === null || !isCurrentlyListed(s.latestAt, s.listedAnchor)) return { verdict: "unlisted", pct: null };
   if (
