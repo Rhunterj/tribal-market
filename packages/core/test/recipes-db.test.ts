@@ -30,6 +30,21 @@ describe("recipe storage", () => {
     expect(await recipeSyncDue(db, new Date(NOW.getTime() + 8 * 86400_000))).toBe(true);
   });
 
+  it("saveRecipes with an empty queue and nothing removed does not move completed_at", async () => {
+    await queueRecipes(db, [ref(1)]);
+    await saveRecipes(db, [row(1)], [], NOW);
+    const later = new Date(NOW.getTime() + 3 * 86400_000);
+    await saveRecipes(db, [], [], later);
+    expect((await db.query<{ completed_at: Date }>("SELECT completed_at FROM recipe_sync")).rows[0]!.completed_at.toISOString()).toBe(NOW.toISOString());
+  });
+
+  it("a pass completed exactly 7 days ago is due, 7 days minus one hour is not", async () => {
+    await queueRecipes(db, [ref(1)]);
+    await saveRecipes(db, [row(1)], [], NOW);
+    expect(await recipeSyncDue(db, new Date(NOW.getTime() + 7 * 86400_000 - 3600_000))).toBe(false);
+    expect(await recipeSyncDue(db, new Date(NOW.getTime() + 7 * 86400_000))).toBe(true);
+  });
+
   it("saving a recipe again replaces its reagents", async () => {
     await saveRecipes(db, [row(1)], [], NOW);
     await saveRecipes(db, [{ ...row(1), reagents: [{ itemId: 765, quantity: 2 }] }], [], NOW);

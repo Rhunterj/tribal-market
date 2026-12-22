@@ -236,6 +236,22 @@ describe("fetchItem vendor price", () => {
   });
 });
 
+describe("fetchItem vendor price per stack", () => {
+  it.each([
+    ["2500 for 5", { purchase_price: 2500, purchase_quantity: 5 }, 500],
+    ["20 for 5", { purchase_price: 20, purchase_quantity: 5 }, 4],
+    ["quantity absent", { purchase_price: 20 }, 20],
+    ["quantity 0", { purchase_price: 20, purchase_quantity: 0 }, 20],
+    ["quantity non-integer", { purchase_price: 20, purchase_quantity: 2.5 }, 20],
+    ["124 for 1", { purchase_price: 124, purchase_quantity: 1 }, 124],
+    ["21 for 5 rounds up", { purchase_price: 21, purchase_quantity: 5 }, 5],
+  ])("%s", async (_name, extra, expected) => {
+    const s = stub([ok({ id: 7, name: "Thing", ...extra }, null)]);
+    const api = await createApi(env, s.fetchImpl);
+    expect((await api.fetchItem(7))?.vendorPrice).toBe(expected);
+  });
+});
+
 describe("fetchRecipeIndex", () => {
   const QUERY = "namespace=static-forever-eu&locale=en_GB";
   const base = "https://eu.api.blizzard.com/data/wow";
@@ -296,6 +312,16 @@ describe("fetchRecipe", () => {
     const api = await createApi(env, s.fetchImpl);
     expect(await api.fetchRecipe(1378)).toBeNull();
     expect(await api.fetchRecipe(1378)).toBeNull();
+  });
+
+  it("falls back to 1 unless the crafted quantity is a finite number above 0", async () => {
+    const s = stub([
+      ok({ ...body, crafted_quantity: { value: 0 } }, null),
+      ok({ ...body, crafted_quantity: { value: -2 } }, null),
+      ok({ ...body, crafted_quantity: { minimum: -3, maximum: 1 } }, null),
+    ]);
+    const api = await createApi(env, s.fetchImpl);
+    for (let i = 0; i < 3; i++) expect((await api.fetchRecipe(1378))?.craftedQuantity).toBe(1);
   });
 
   it("averages a minimum and maximum quantity, defaulting to 1", async () => {

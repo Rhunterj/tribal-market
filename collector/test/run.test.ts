@@ -240,6 +240,31 @@ describe("recipe stage", () => {
     expect(recipe).not.toHaveBeenCalled();
   });
 
+  it("fetches the index again exactly when 7 days have passed since the completed pass", async () => {
+    const recipeIndex = vi.fn(async () => recipeRefs(1, 2));
+    const api = fakeApi({ recipeIndex });
+    await collectOnce(db, api, { houseId: HOUSE, now: NOW });
+    expect(recipeIndex).toHaveBeenCalledTimes(1);
+    for (let h = 1; h <= 8 * 24; h++) {
+      await collectOnce(db, api, { houseId: HOUSE, now: new Date(NOW.getTime() + h * 3600_000) });
+      expect(recipeIndex).toHaveBeenCalledTimes(h >= 7 * 24 ? 2 : 1);
+    }
+  }, 120_000);
+
+  it("treats an empty recipe index as a failure and marks nothing complete", async () => {
+    const result = await collectOnce(db, fakeApi({ recipeIndex: async () => [] }), { houseId: HOUSE, now: NOW });
+    expect(result.recipesSaved).toBe(0);
+    expect(await count(db, "recipe_sync")).toBe(0);
+    expect(vi.mocked(console.error)).toHaveBeenCalledWith(expect.stringContaining("Recipe stage failed (ignored)"));
+  });
+
+  it("stores the vendorPrice that fetchItem returns", async () => {
+    const item: Api["fetchItem"] = async (id) => ({ id, name: `Item ${id}`, quality: 2, icon: null, vendorPrice: 77 });
+    await collectOnce(db, fakeApi({ item }), { houseId: HOUSE, now: NOW });
+    const { rows } = await db.query<{ vendor_price: number }>("SELECT vendor_price FROM item WHERE vendor_price IS NOT NULL LIMIT 1");
+    expect(rows[0]!.vendor_price).toBe(77);
+  });
+
   it("fetches at most 500 recipes per run, 10 at a time", async () => {
     let active = 0;
     let peak = 0;

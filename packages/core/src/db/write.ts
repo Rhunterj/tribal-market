@@ -311,7 +311,9 @@ export async function saveRecipes(db: Db, saved: RecipeRow[], skipped: number[],
         );
       }
     }
-    await tx.query("DELETE FROM recipe_pending WHERE recipe_id = ANY($1::int[])", [[...saved.map((r) => r.id), ...skipped]]);
+    const removed = await tx.query("DELETE FROM recipe_pending WHERE recipe_id = ANY($1::int[]) RETURNING recipe_id", [[...saved.map((r) => r.id), ...skipped]]);
+    // Only a call that finished the last pending recipe completes a pass; an idle call must not restart the 7-day clock.
+    if (removed.rows.length === 0) return;
     await tx.query(
       `INSERT INTO recipe_sync (id, completed_at)
        SELECT true, $1::timestamptz WHERE NOT EXISTS (SELECT 1 FROM recipe_pending)

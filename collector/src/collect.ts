@@ -114,12 +114,19 @@ export async function collectOnce(
   let recipesSaved = 0;
   if (ok.length > 0) {
     try {
-      if (await recipeSyncDue(db, opts.now)) await queueRecipes(db, await api.fetchRecipeIndex());
-      const { saved, skipped, failed } = await fetchRecipes(api, await pendingRecipes(db, RECIPES_PER_RUN));
-      await saveRecipes(db, saved, skipped, opts.now);
-      recipesSaved = saved.length;
-      const remaining = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM recipe_pending")).rows[0]!.n;
-      console.log(`recipes: ${saved.length} saved, ${skipped.length} skipped, ${failed} failed, ${remaining} pending`);
+      if (await recipeSyncDue(db, opts.now)) {
+        const index = await api.fetchRecipeIndex();
+        if (index.length === 0) throw new Error("Blizzard returned an empty recipe index");
+        await queueRecipes(db, index);
+      }
+      const pending = await pendingRecipes(db, RECIPES_PER_RUN);
+      if (pending.length > 0) {
+        const { saved, skipped, failed } = await fetchRecipes(api, pending);
+        await saveRecipes(db, saved, skipped, opts.now);
+        recipesSaved = saved.length;
+        const remaining = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM recipe_pending")).rows[0]!.n;
+        console.log(`recipes: ${saved.length} saved, ${skipped.length} skipped, ${failed} failed, ${remaining} pending`);
+      }
     } catch (err) {
       console.error(`Recipe stage failed (ignored): ${describeError(err)}`);
     }

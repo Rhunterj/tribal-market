@@ -98,11 +98,12 @@ export async function createApi(env: ApiEnv, fetchImpl: typeof fetch = fetch): P
         );
         if (res.status === 404) continue;
         if (!res.ok) throw new Error(`Blizzard item ${id} request failed: HTTP ${res.status}`);
-        const body = (await res.json()) as { name?: unknown; quality?: { type?: unknown }; purchase_price?: unknown };
+        const body = (await res.json()) as { name?: unknown; quality?: { type?: unknown }; purchase_price?: unknown; purchase_quantity?: unknown };
         const price = body.purchase_price;
+        const stack = isId(body.purchase_quantity) ? body.purchase_quantity : 1;
         if (typeof body.name !== "string" || body.name === "") continue;
         const type = body.quality?.type;
-        return { id, name: body.name, quality: (typeof type === "string" ? QUALITY[type] : undefined) ?? 1, icon: null, vendorPrice: Number.isInteger(price) && (price as number) >= 0 ? (price as number) : null };
+        return { id, name: body.name, quality: (typeof type === "string" ? QUALITY[type] : undefined) ?? 1, icon: null, vendorPrice: Number.isInteger(price) && (price as number) >= 0 ? Math.ceil((price as number) / stack) : null };
       }
       return null;
     },
@@ -139,8 +140,9 @@ export async function createApi(env: ApiEnv, fetchImpl: typeof fetch = fetch): P
       const craftedItemId = asRecord(body.crafted_item).id;
       if (!isId(craftedItemId)) return null;
       const q = asRecord(body.crafted_quantity);
-      const craftedQuantity =
+      const rawQuantity =
         typeof q.value === "number" ? q.value : typeof q.minimum === "number" && typeof q.maximum === "number" ? (q.minimum + q.maximum) / 2 : 1;
+      const craftedQuantity = Number.isFinite(rawQuantity) && rawQuantity > 0 ? rawQuantity : 1;
       // A repeated ingredient is one reagent line: the store keys reagents by (recipe, item).
       const reagents = new Map<number, number>();
       for (const entry of asArray(body.reagents)) {
