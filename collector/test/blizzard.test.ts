@@ -129,6 +129,28 @@ describe("createApi", () => {
     expect((await pending).status).toBe("ok");
   });
 
+  it("retries the token request on 503", async () => {
+    vi.useFakeTimers();
+    let tokenCalls = 0;
+    const fetchImpl = (async () => (++tokenCalls === 1 ? new Response(null, { status: 503 }) : new Response(JSON.stringify({ access_token: "tok" })))) as typeof fetch;
+    const pending = createApi(env, fetchImpl);
+    await vi.advanceTimersByTimeAsync(2000);
+    await expect(pending).resolves.toBeDefined();
+    expect(tokenCalls).toBe(2);
+  });
+
+  it("cancels the unread body before retrying", async () => {
+    vi.useFakeTimers();
+    const cancelled = vi.fn();
+    const body = new ReadableStream({ cancel: cancelled });
+    const s = stub([() => new Response(body, { status: 503 }), ok()]);
+    const api = await createApi(env, s.fetchImpl);
+    const pending = api.fetchSnapshot(113, "items", null);
+    await vi.advanceTimersByTimeAsync(2000);
+    await pending;
+    expect(cancelled).toHaveBeenCalled();
+  });
+
   it("fails when the token request fails, without leaking the secret", async () => {
     const fetchImpl = (async () => new Response("denied", { status: 401 })) as typeof fetch;
     const error = await createApi(env, fetchImpl).catch((e: Error) => e);

@@ -7,6 +7,7 @@ import { TABLES } from "./schema.js";
 export type Kind = "items" | "commodities";
 
 const MIN_RETENTION_DAYS = 14;
+const MISS_RETRY_DAYS = 7;
 const utcDate = (d: Date) => d.toISOString().slice(0, 10);
 
 export async function getSnapshotMark(db: Db, houseId: number, kind: Kind): Promise<Date | null> {
@@ -172,21 +173,36 @@ export async function prune(db: Db, now: Date, retentionDays: number = CONFIG.ho
 
 export async function upsertItems(db: Db, items: { id: number; name: string; quality: number; icon: string | null }[]): Promise<void> {
   if (items.length === 0) return;
+  const ids = items.map((i) => i.id);
+  await db.tx(async (tx) => {
+    await tx.query(
+      `INSERT INTO item (id, name, quality, icon)
+       SELECT * FROM unnest($1::int[], $2::text[], $3::smallint[], $4::text[])
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, quality = EXCLUDED.quality, icon = EXCLUDED.icon`,
+      [ids, items.map((i) => i.name), items.map((i) => i.quality), items.map((i) => i.icon)],
+    );
+    await tx.query("DELETE FROM item_name_miss WHERE id = ANY($1::int[])", [ids]);
+  });
+}
+
+/** Remembers ids whose name could not be fetched, so they are not retried for MISS_RETRY_DAYS. */
+export async function recordNameMisses(db: Db, ids: number[], now: Date): Promise<void> {
+  if (ids.length === 0) return;
   await db.query(
-    `INSERT INTO item (id, name, quality, icon)
-     SELECT * FROM unnest($1::int[], $2::text[], $3::smallint[], $4::text[])
-     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, quality = EXCLUDED.quality, icon = EXCLUDED.icon`,
-    [items.map((i) => i.id), items.map((i) => i.name), items.map((i) => i.quality), items.map((i) => i.icon)],
+    `INSERT INTO item_name_miss (id, checked_at) SELECT id, $2::timestamptz FROM unnest($1::int[]) AS id
+     ON CONFLICT (id) DO UPDATE SET checked_at = EXCLUDED.checked_at`,
+    [ids, now.toISOString()],
   );
 }
 
-/** Ids tracked in item_state that have no item row yet (names still to fetch). */
-export async function unknownItemIds(db: Db, limit: number): Promise<number[]> {
+/** Ids tracked in item_state that have no item row yet and no name miss in the last 7 days. */
+export async function unknownItemIds(db: Db, limit: number, now: Date = new Date()): Promise<number[]> {
   const { rows } = await db.query<{ item_id: number }>(
     `SELECT DISTINCT s.item_id FROM item_state s
       WHERE NOT EXISTS (SELECT 1 FROM item i WHERE i.id = s.item_id)
+        AND NOT EXISTS (SELECT 1 FROM item_name_miss m WHERE m.id = s.item_id AND m.checked_at > $2::timestamptz - make_interval(days => $3::int))
       ORDER BY s.item_id LIMIT $1`,
-    [limit],
+    [limit, now.toISOString(), MISS_RETRY_DAYS],
   );
   return rows.map((r) => r.item_id);
 }

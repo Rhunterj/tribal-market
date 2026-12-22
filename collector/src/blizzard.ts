@@ -29,6 +29,7 @@ async function fetchWithRetry(fetchImpl: typeof fetch, url: string, init: Reques
     try {
       const res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
       if (!retryable(res.status) || wait === undefined) return res;
+      await res.body?.cancel();
     } catch (err) {
       if (wait === undefined) throw err;
     }
@@ -37,15 +38,19 @@ async function fetchWithRetry(fetchImpl: typeof fetch, url: string, init: Reques
 }
 
 async function getToken(env: ApiEnv, fetchImpl: typeof fetch): Promise<string> {
-  const res = await fetchImpl("https://oauth.battle.net/token", {
-    method: "POST",
-    headers: {
-      Authorization: `Basic ${Buffer.from(`${env.clientId}:${env.clientSecret}`).toString("base64")}`,
-      "Content-Type": "application/x-www-form-urlencoded",
+  const res = await fetchWithRetry(
+    fetchImpl,
+    "https://oauth.battle.net/token",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${env.clientId}:${env.clientSecret}`).toString("base64")}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: "grant_type=client_credentials",
     },
-    body: "grant_type=client_credentials",
-    signal: AbortSignal.timeout(SHORT_TIMEOUT_MS),
-  });
+    SHORT_TIMEOUT_MS,
+  );
   if (!res.ok) throw new Error(`Blizzard token request failed: HTTP ${res.status}`);
   const json = (await res.json()) as { access_token?: unknown };
   if (typeof json.access_token !== "string" || json.access_token === "") throw new Error("Blizzard token response had no access_token");

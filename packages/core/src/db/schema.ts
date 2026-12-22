@@ -10,6 +10,10 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
      quality smallint NOT NULL,
      icon text
    )`,
+  `CREATE TABLE IF NOT EXISTS item_name_miss (
+     id int PRIMARY KEY,
+     checked_at timestamptz NOT NULL
+   )`,
   `CREATE TABLE IF NOT EXISTS snapshot_mark (
      house_id int NOT NULL,
      kind text NOT NULL,
@@ -63,4 +67,4 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
    )`,
 ];
 
-export const TABLES = ["item", "snapshot_mark", "hour_log", "price_hourly", "price_daily", "rhythm", "item_state"] as const;
+export const TABLES = ["item", "item_name_miss", "snapshot_mark", "hour_log", "price_hourly", "price_daily", "rhythm", "item_state"] as const;

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { applySchema, type Db } from "@wowah/core/db";
 import { pgliteDb } from "@wowah/core/testing";
 import type { Api } from "../src/blizzard.js";
@@ -43,7 +43,7 @@ describe("collectOnce", () => {
     expect(result.commodities).toBe("written");
     expect(result.newSlots).toBeGreaterThan(0);
     expect(result.namesFetched).toBeGreaterThan(0);
-    expect(result.namesFetched).toBeLessThanOrEqual(50);
+    expect(result.namesFetched).toBeLessThanOrEqual(500);
     expect(await count(db, "item")).toBe(result.namesFetched);
     const { rows } = await db.query<{ hour: Date }>("SELECT hour FROM hour_log WHERE house_id = $1", [HOUSE]);
     expect(rows.map((r) => r.hour.toISOString())).toEqual(["2026-12-22T10:00:00.000Z"]);
@@ -97,7 +97,7 @@ describe("collectOnce", () => {
     expect(await count(db, "item")).toBe(0);
   });
 
-  it("fetches names at most 5 at a time", async () => {
+  it("fetches names at most 10 at a time", async () => {
     let active = 0;
     let peak = 0;
     const item: Api["fetchItem"] = async (id) => {
@@ -108,6 +108,41 @@ describe("collectOnce", () => {
       return { id, name: `Item ${id}`, quality: 1, icon: null };
     };
     await collectOnce(db, fakeApi({ item }), { houseId: HOUSE, now: NOW });
-    expect(peak).toBe(5);
+    expect(peak).toBe(10);
+  });
+
+  it("records a null name as a miss and does not request it again", async () => {
+    const requested: number[] = [];
+    const item: Api["fetchItem"] = async (id) => {
+      requested.push(id);
+      return id === requested[0] ? null : { id, name: `Item ${id}`, quality: 1, icon: null };
+    };
+    await collectOnce(db, fakeApi({ item }), { houseId: HOUSE, now: NOW });
+    const missed = requested[0]!;
+    const { rows } = await db.query<{ id: number }>("SELECT id FROM item_name_miss");
+    expect(rows.map((r) => r.id)).toEqual([missed]);
+
+    requested.length = 0;
+    await collectOnce(db, fakeApi({ item, lastModified: new Date("2026-12-22T11:07:03Z") }), { houseId: HOUSE, now: new Date("2026-12-22T11:20:00Z") });
+    expect(requested).not.toContain(missed);
+  });
+
+  it("keeps the Blizzard error, with the later failure as its cause", async () => {
+    // prune fails after the commodities failure
+    const flaky: Db = { ...db, query: async (sql, params) => (sql.includes("DELETE FROM price_hourly") ? Promise.reject(new Error("prune down")) : db.query(sql, params)) };
+    const error = await collectOnce(flaky, fakeApi({ failKind: "commodities" }), { houseId: HOUSE, now: NOW }).catch((e: Error) => e);
+    expect((error as Error).message).toBe("boom commodities");
+    expect(((error as Error).cause as Error).message).toBe("prune down");
+  });
+
+  it("does not fail the run when the name stage fails", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const item: Api["fetchItem"] = async () => {
+      throw new Error("names down");
+    };
+    const result = await collectOnce(db, fakeApi({ item }), { houseId: HOUSE, now: NOW });
+    expect(result).toMatchObject({ items: "written", namesFetched: 0 });
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining("names down"));
+    spy.mockRestore();
   });
 });

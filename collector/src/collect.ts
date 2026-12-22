@@ -1,10 +1,10 @@
 import { parseSnapshot, reduceListings } from "@wowah/core";
-import { getSnapshotMark, prune, refreshState, unknownItemIds, upsertItems, writeHour, type Db, type Kind } from "@wowah/core/db";
+import { getSnapshotMark, prune, recordNameMisses, refreshState, unknownItemIds, upsertItems, writeHour, type Db, type Kind } from "@wowah/core/db";
 import type { Api, Item } from "./blizzard.js";
 
 const KINDS: Kind[] = ["items", "commodities"];
-const NAMES_PER_RUN = 50;
-const NAME_CONCURRENCY = 5;
+const NAMES_PER_RUN = 500;
+const NAME_CONCURRENCY = 10;
 
 const truncateToUtcHour = (d: Date) => new Date(Math.floor(d.getTime() / 3_600_000) * 3_600_000);
 
@@ -23,17 +23,20 @@ async function collectKind(db: Db, api: Api, houseId: number, kind: Kind): Promi
   return { result: "written", newSlots };
 }
 
-async function fetchNames(api: Api, ids: number[]): Promise<Item[]> {
+async function fetchNames(api: Api, ids: number[]): Promise<{ found: Item[]; missed: number[] }> {
   const found: Item[] = [];
+  const missed: number[] = [];
   let next = 0;
   const worker = async () => {
     while (next < ids.length) {
-      const item = await api.fetchItem(ids[next++]!);
+      const id = ids[next++]!;
+      const item = await api.fetchItem(id);
       if (item) found.push(item);
+      else missed.push(id);
     }
   };
   await Promise.all(Array.from({ length: Math.min(NAME_CONCURRENCY, ids.length) }, worker));
-  return found;
+  return { found, missed };
 }
 
 /**
@@ -50,16 +53,31 @@ export async function collectOnce(
   const ok = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
 
   let namesFetched = 0;
+  let stageError: unknown;
   if (ok.some((r) => r.result === "written")) {
-    await refreshState(db, opts.houseId, opts.now);
-    await prune(db, opts.now);
-    const names = await fetchNames(api, await unknownItemIds(db, NAMES_PER_RUN));
-    await upsertItems(db, names);
-    namesFetched = names.length;
+    try {
+      await refreshState(db, opts.houseId, opts.now);
+      await prune(db, opts.now);
+    } catch (err) {
+      stageError = err;
+    }
+    try {
+      const { found, missed } = await fetchNames(api, await unknownItemIds(db, NAMES_PER_RUN, opts.now));
+      await upsertItems(db, found);
+      await recordNameMisses(db, missed, opts.now);
+      namesFetched = found.length;
+    } catch (err) {
+      console.error(`Name stage failed (ignored): ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
-  const failure = settled.find((s) => s.status === "rejected");
-  if (failure) throw failure.reason;
+  const kindError = settled.find((s) => s.status === "rejected")?.reason;
+  if (kindError !== undefined) {
+    // The Blizzard error stays the headline; a later failure rides along as its cause.
+    if (stageError !== undefined && kindError instanceof Error && kindError.cause === undefined) kindError.cause = stageError;
+    throw kindError;
+  }
+  if (stageError !== undefined) throw stageError;
   return {
     items: (items as PromiseFulfilledResult<{ result: "written" | "unchanged" }>).value.result,
     commodities: (commodities as PromiseFulfilledResult<{ result: "written" | "unchanged" }>).value.result,

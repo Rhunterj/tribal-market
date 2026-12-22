@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CONFIG } from "../src/config.js";
-import { applySchema, getSnapshotMark, prune, refreshState, tableSizes, unknownItemIds, upsertItems, writeHour, type Db } from "../src/db/index.js";
+import { applySchema, getSnapshotMark, prune, recordNameMisses, refreshState, tableSizes, unknownItemIds, upsertItems, writeHour, type Db } from "../src/db/index.js";
 import { pgliteDb } from "../src/testing.js";
 import { slotOf } from "../src/slots.js";
 import type { ItemPoint } from "../src/types.js";
@@ -216,11 +216,41 @@ describe("items", () => {
   });
 });
 
+describe("name misses", () => {
+  async function seeded() {
+    const db = await fresh();
+    await write(db, at("2026-12-21T10:00:00Z"), [[100, pt(500)], [200, pt(600)], [300, pt(700)]]);
+    await refreshState(db, 1, at("2026-12-21T11:00:00Z"));
+    return db;
+  }
+  const t0 = at("2026-12-22T00:00:00Z");
+
+  it("does not return a missed id within 7 days, so later ids are not crowded out", async () => {
+    const db = await seeded();
+    await recordNameMisses(db, [100], t0);
+    expect(await unknownItemIds(db, 1, at("2026-12-28T23:00:00Z"))).toEqual([200]);
+  });
+
+  it("returns a missed id again after 7 days", async () => {
+    const db = await seeded();
+    await recordNameMisses(db, [100], t0);
+    expect(await unknownItemIds(db, 10, at("2026-12-29T00:00:01Z"))).toEqual([100, 200, 300]);
+  });
+
+  it("is cleared when the name is stored", async () => {
+    const db = await seeded();
+    await recordNameMisses(db, [100, 200], t0);
+    await upsertItems(db, [{ id: 100, name: "A", quality: 1, icon: null }]);
+    const { rows } = await db.query<{ id: number }>("SELECT id FROM item_name_miss");
+    expect(rows.map((r) => r.id)).toEqual([200]);
+  });
+});
+
 describe("tableSizes", () => {
-  it("reports the seven tables", async () => {
+  it("reports the eight tables", async () => {
     const db = await fresh();
     const sizes = await tableSizes(db);
-    expect(sizes.map((s) => s.table).sort()).toEqual(["hour_log", "item", "item_state", "price_daily", "price_hourly", "rhythm", "snapshot_mark"]);
+    expect(sizes.map((s) => s.table).sort()).toEqual(["hour_log", "item", "item_name_miss", "item_state", "price_daily", "price_hourly", "rhythm", "snapshot_mark"]);
     expect(sizes.every((s) => typeof s.bytes === "number" && s.bytes > 0)).toBe(true);
   });
 });
