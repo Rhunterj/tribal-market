@@ -28,7 +28,7 @@ The index for ruleset 1 lists 15 houses, and the same house IDs with the same da
 | D | 119 | 120 | 121 | small (~15-25k) |
 | E | 123 | 124 | 125 | small |
 
-Which set is the EU PvP ruleset is **not labelled by the API**. It is settled by comparing a price with the in-game Horde auction house (see `HOUSE_ID` in `.env.example` once known). Horde candidates: 113, 114, 120, 124.
+The API does not label which set is the EU PvP ruleset. It was settled on 2026-12-22 by comparing prices with the in-game Horde auction house: Thorium Headed Arrow was 31c in game (house 113: 30c, 114: 39c, 120: 90c, 124: 62c) and Swiftfeather Arrow 2s 79c (113: 2s 83c, 114: 2s 25c, 120: 9s, 124: 7s 30c). **EU PvP Horde is house 113** (set A; Alliance 110, Blackwater 116). `HOUSE_ID=113`.
 
 ## Listing shapes
 
