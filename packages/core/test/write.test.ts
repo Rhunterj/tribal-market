@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CONFIG } from "../src/config.js";
-import { applySchema, pgliteDb, type Db } from "../src/db/db.js";
-import { getSnapshotMark, prune, refreshState, tableSizes, unknownItemIds, upsertItems, writeHour } from "../src/db/write.js";
+import { applySchema, getSnapshotMark, prune, refreshState, tableSizes, unknownItemIds, upsertItems, writeHour, type Db } from "../src/db/index.js";
+import { pgliteDb } from "../src/testing.js";
 import { slotOf } from "../src/slots.js";
 import type { ItemPoint } from "../src/types.js";
 
@@ -155,6 +155,17 @@ describe("refreshState", () => {
   });
 });
 
+describe("refreshState session time zone", () => {
+  it("counts the oldest in-window UTC day regardless of the session time zone", async () => {
+    const db = await fresh();
+    await write(db, at("2026-12-07T20:00:00Z"), [[100, pt(777)]]);
+    await db.query("SET TIME ZONE 'Pacific/Kiritimati'"); // UTC+14: the old cut-off date landed on 12-08
+    await refreshState(db, 1, at("2026-12-21T12:00:00Z"));
+    const { rows } = await db.query<Record<string, unknown>>("SELECT median14, hours_listed_14d FROM item_state");
+    expect(rows).toEqual([{ median14: 777, hours_listed_14d: 1 }]);
+  });
+});
+
 describe("prune", () => {
   async function days(db: Db) {
     return (await db.query<{ day: string }>("SELECT day::text AS day FROM price_hourly ORDER BY day")).rows.map((r) => r.day);
@@ -175,6 +186,11 @@ describe("prune", () => {
     expect(await days(db)).toEqual(["2026-11-21", "2026-12-21"]);
     expect((await db.query("SELECT * FROM price_daily")).rows).toEqual(dailyBefore);
     expect((await db.query("SELECT 1 FROM item_state")).rows).toHaveLength(1);
+  });
+
+  it("falls back to the default retention for non-finite values", async () => {
+    const db = await setup();
+    expect((await prune(db, at("2026-12-21T12:00:00Z"), Number.NaN)).deletedDays).toBe(2);
   });
 
   it("clamps the retention to at least 14 days", async () => {

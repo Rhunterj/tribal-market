@@ -129,7 +129,7 @@ export async function refreshState(db: Db, houseId: number, now: Date): Promise<
               (p.day + (t.i - 1) * interval '1 hour') AT TIME ZONE 'UTC' AS ts
          FROM price_hourly p
         CROSS JOIN LATERAL unnest(p.market, p.low, p.qty) WITH ORDINALITY AS t(m, l, q, i)
-        WHERE p.house_id = $1 AND p.day >= ($2::timestamptz - interval '14 days')::date AND t.m IS NOT NULL
+        WHERE p.house_id = $1 AND p.day >= $3::date - 14 AND t.m IS NOT NULL
      ), recent AS (
        SELECT * FROM flat WHERE ts > $2::timestamptz - interval '14 days' AND ts <= $2::timestamptz
      ), agg AS (
@@ -160,7 +160,8 @@ export async function refreshState(db: Db, houseId: number, now: Date): Promise<
 
 /** Drops hourly detail older than the retention (min 14 days). Daily, rhythm and state are kept forever. */
 export async function prune(db: Db, now: Date, retentionDays: number = CONFIG.hourlyRetentionDays): Promise<{ deletedDays: number }> {
-  const days = Math.max(MIN_RETENTION_DAYS, Math.floor(retentionDays));
+  const requested = Number.isFinite(retentionDays) ? Math.floor(retentionDays) : CONFIG.hourlyRetentionDays;
+  const days = Math.max(MIN_RETENTION_DAYS, requested);
   const { rows } = await db.query<{ n: number }>(
     `WITH d AS (DELETE FROM price_hourly WHERE day < $1::date - $2::int RETURNING 1)
      SELECT count(*)::int AS n FROM d`,

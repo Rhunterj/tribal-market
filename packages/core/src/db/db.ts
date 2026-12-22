@@ -30,18 +30,6 @@ export function pgDb(connectionString: string): Db & { end(): Promise<void> } {
   return { ...wrap(pool, false), end: () => pool.end() };
 }
 
-/** In-memory Postgres for tests. */
-export async function pgliteDb(): Promise<Db> {
-  const { PGlite } = await import("@electric-sql/pglite");
-  const lite = new PGlite();
-  type Q = { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> };
-  const wrap = (q: Q, inTx: boolean): Db => ({
-    query: async (sql, params) => ({ rows: (await q.query(sql, params as any[])).rows }),
-    tx: (fn) => (inTx ? fn(wrap(q, true)) : lite.transaction((t) => fn(wrap(t as unknown as Q, true)))),
-  });
-  return wrap(lite as unknown as Q, false);
-}
-
 export async function applySchema(db: Db): Promise<void> {
   for (const statement of SCHEMA_STATEMENTS) await db.query(statement);
 }
