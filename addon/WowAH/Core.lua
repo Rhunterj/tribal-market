@@ -8,6 +8,14 @@ local function now()
   return time()
 end
 
+-- "Horde", "Alliance", "Neutral", or nil when the API is missing or does not answer (then the lines are shown).
+local function playerFaction()
+  if not UnitFactionGroup then return nil end
+  local ok, faction = pcall(UnitFactionGroup, "player")
+  if ok and type(faction) == "string" then return faction end
+  return nil
+end
+
 local function itemIdFromLink(link)
   if type(link) ~= "string" then return nil end
   local id = string.match(link, "item:(%d+)")
@@ -30,7 +38,7 @@ local function addLines(tooltip, tooltipData)
   if not (WowAH_Format and tooltip.AddLine) then return end
   local id = itemIdFor(tooltip, tooltipData)
   if not id then return end
-  local line1, line2 = WowAH_Format.Lines(WowAH_Data, id, now())
+  local line1, line2 = WowAH_Format.Lines(WowAH_Data, id, now(), playerFaction())
   if not line1 then return end
   tooltip.WowAH_added = true
   tooltip:AddLine(line1, COLOR_R, COLOR_G, COLOR_B)
@@ -72,13 +80,7 @@ end
 SLASH_WOWAH1 = "/wowah"
 SlashCmdList["WOWAH"] = function()
   local ok, message = pcall(function()
-    local data = WowAH_Data
-    if type(data) ~= "table" or type(data.items) ~= "table" then return NO_DATA end
-    local count = 0
-    for _ in pairs(data.items) do count = count + 1 end
-    local dataTime = WowAH_Format.DataTime(data)
-    local age = dataTime and WowAH_Format.Age(now(), dataTime) or "age unknown"
-    return "WowAH: " .. count .. " items, data " .. age
+    return WowAH_Format.Status(WowAH_Data, now(), playerFaction())
   end)
   print(ok and message or NO_DATA)
 end

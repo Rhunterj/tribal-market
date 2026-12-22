@@ -152,6 +152,45 @@ describe("Lines", () => {
   });
 });
 
+describe("faction", () => {
+  const horde = (items: string) => `{ ${header(NOW - 3 * 3600)}, faction = "Horde", items = { ${items} } }`;
+  const linesAs = (dataExpr: string, id: number, faction: string) => run(`return WowAH_Format.Lines(${dataExpr}, ${id}, ${NOW}, ${faction})`);
+
+  it("adds nothing for a character of another faction", () => {
+    expect(linesAs(horde("[1] = { m = 1200, n = 1000 }"), 1, '"Alliance"')).toEqual([undefined]);
+    expect(linesAs(horde("[1] = { m = 1200, n = 1000 }"), 1, '"Neutral"')).toEqual([undefined]);
+  });
+
+  it("shows the lines for the data's faction, or when the faction is unknown", () => {
+    const expected = ["AH: 12s  (+20% vs norm)  good time to sell", "No clear weekly pattern  · data 3h old"];
+    expect(linesAs(horde("[1] = { m = 1200, n = 1000 }"), 1, '"Horde"')).toEqual(expected);
+    expect(linesAs(horde("[1] = { m = 1200, n = 1000 }"), 1, "nil")).toEqual(expected);
+  });
+
+  it("shows the lines from an older file without a faction", () => {
+    expect(linesAs(fresh("[1] = { m = 1200, n = 1000 }"), 1, '"Alliance"')[0]).toBe("AH: 12s  (+20% vs norm)  good time to sell");
+  });
+});
+
+describe("Status", () => {
+  const status = (dataExpr: string, faction = "nil") => run(`return WowAH_Format.Status(${dataExpr}, ${NOW}, ${faction})`);
+
+  it("gives item count and data age", () => {
+    expect(status(`{ ${header(NOW - 3 * 3600)}, faction = "Horde", items = { [1] = { m = 1, n = 1 }, [2] = { m = 1, n = 1 } } }`, '"Horde"')).toEqual([
+      "WowAH: 2 items, data 3h old",
+    ]);
+  });
+
+  it("says which faction the data is for on a character of another faction", () => {
+    expect(status(`{ ${header(NOW)}, faction = "Horde", items = {} }`, '"Alliance"')).toEqual(["WowAH: data is for Horde characters."]);
+  });
+
+  it("says there is no data yet without a data table", () => {
+    expect(status("nil")).toEqual(["WowAH: no data yet. Run the sync script."]);
+    expect(status(`{ ${header(NOW)} }`)).toEqual(["WowAH: no data yet. Run the sync script."]);
+  });
+});
+
 describe("Lua 5.1 compatibility", () => {
   it("does not use syntax the game client's Lua lacks", () => {
     const code = source

@@ -98,9 +98,33 @@ function WowAH_Format.DataTime(data)
   return nil
 end
 
+-- True when the data names a faction and the character is known to be of another one. An older file without
+-- `faction`, or an unknown character faction (nil), is not "other".
+function WowAH_Format.ForOtherFaction(data, playerFaction)
+  return type(data) == "table" and type(data.faction) == "string"
+    and type(playerFaction) == "string" and playerFaction ~= data.faction
+end
+
+local NO_DATA = "WowAH: no data yet. Run the sync script."
+
+-- The /wowah message: item count and data age, which faction the data is for, or that there is none.
+function WowAH_Format.Status(data, nowSeconds, playerFaction)
+  if type(data) ~= "table" or type(data.items) ~= "table" then return NO_DATA end
+  if WowAH_Format.ForOtherFaction(data, playerFaction) then
+    return "WowAH: data is for " .. data.faction .. " characters."
+  end
+  local count = 0
+  for _ in pairs(data.items) do count = count + 1 end
+  local dataTime = WowAH_Format.DataTime(data)
+  local age = dataTime and WowAH_Format.Age(nowSeconds, dataTime) or "age unknown"
+  return "WowAH: " .. count .. " items, data " .. age
+end
+
 -- Tooltip lines for an item: line1, line2 (or the single stale line), or nil when there is nothing to say.
-function WowAH_Format.Lines(data, itemId, nowSeconds)
+-- playerFaction (UnitFactionGroup("player"), may be nil): nothing is said to a character of another faction.
+function WowAH_Format.Lines(data, itemId, nowSeconds, playerFaction)
   if type(data) ~= "table" or type(data.items) ~= "table" then return nil end
+  if WowAH_Format.ForOtherFaction(data, playerFaction) then return nil end
   local item = data.items[itemId]
   if type(item) ~= "table" or not isNumber(item.m) or not isNumber(item.n) or item.n <= 0 then return nil end
   local dataTime = WowAH_Format.DataTime(data)

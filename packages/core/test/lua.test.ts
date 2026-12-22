@@ -42,6 +42,17 @@ describe("renderAddonData", () => {
     expect(get("WowAH_Data.houseId")).toBe(2);
   });
 
+  it("writes the faction the data is for, when given", () => {
+    expect(load(renderAddonData(rows, { ...meta, faction: "Horde" }))("WowAH_Data.faction")).toBe("Horde");
+    expect(renderAddonData(rows, { ...meta, faction: "Horde" })).toMatch(/^WowAH_Data = \{\n.*houseId = 2, faction = "Horde",\n/);
+    expect(load(renderAddonData(rows, meta))("WowAH_Data.faction")).toBeUndefined();
+  });
+
+  it("refuses a faction that is not a plain word (it is written into code the game runs)", () => {
+    expect(() => renderAddonData(rows, { ...meta, faction: 'Horde" os.exit() --' })).toThrow(/faction/);
+    expect(() => renderAddonData(rows, { ...meta, faction: "" })).toThrow(/faction/);
+  });
+
   it("takes thresholds from CONFIG", () => {
     const get = load(renderAddonData(rows, meta));
     expect(get("WowAH_Data.good")).toBe(CONFIG.goodPct);
