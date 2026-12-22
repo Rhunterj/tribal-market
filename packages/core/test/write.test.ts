@@ -309,10 +309,10 @@ describe("name misses", () => {
 });
 
 describe("tableSizes", () => {
-  it("reports the eight tables", async () => {
+  it("reports the twelve tables", async () => {
     const db = await fresh();
     const sizes = await tableSizes(db);
-    expect(sizes.map((s) => s.table).sort()).toEqual(["hour_log", "item", "item_name_miss", "item_state", "price_daily", "price_hourly", "rhythm", "snapshot_mark"]);
+    expect(sizes.map((s) => s.table).sort()).toEqual(["hour_log", "item", "item_name_miss", "item_state", "price_daily", "price_hourly", "recipe", "recipe_pending", "recipe_reagent", "recipe_sync", "rhythm", "snapshot_mark"]);
     expect(sizes.every((s) => typeof s.bytes === "number" && s.bytes > 0)).toBe(true);
   });
 });

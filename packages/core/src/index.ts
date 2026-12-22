@@ -6,3 +6,4 @@ export * from "./lua.js";
 export * from "./parse.js";
 export * from "./reduce.js";
 export * from "./search.js";
+export * from "./vendor.js";

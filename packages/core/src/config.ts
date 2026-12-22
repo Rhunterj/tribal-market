@@ -10,4 +10,6 @@ export const CONFIG = {
   normDays: 14,
   timeZone: "Europe/Paris",
   staleHours: 24,
+  recipeSyncDays: 7,
+  ahCutPercent: 5,
 } as const;

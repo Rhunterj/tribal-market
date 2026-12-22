@@ -1,5 +1,6 @@
 import { CONFIG } from "../config.js";
 import { slotOf } from "../slots.js";
+import { VENDOR_ITEM_IDS } from "../vendor.js";
 import type { ItemPoint } from "../types.js";
 import type { Db } from "./db.js";
 import { TABLES } from "./schema.js";
@@ -189,15 +190,19 @@ export async function prune(db: Db, now: Date, retentionDays: number = CONFIG.ho
   return { deletedDays: rows[0]?.n ?? 0 };
 }
 
-export async function upsertItems(db: Db, items: { id: number; name: string; quality: number; icon: string | null }[]): Promise<void> {
+export async function upsertItems(
+  db: Db,
+  items: { id: number; name: string; quality: number; icon: string | null; vendorPrice?: number | null }[],
+): Promise<void> {
   if (items.length === 0) return;
   const ids = items.map((i) => i.id);
   await db.tx(async (tx) => {
     await tx.query(
-      `INSERT INTO item (id, name, quality, icon)
-       SELECT * FROM unnest($1::int[], $2::text[], $3::smallint[], $4::text[])
-       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, quality = EXCLUDED.quality, icon = EXCLUDED.icon`,
-      [ids, items.map((i) => i.name), items.map((i) => i.quality), items.map((i) => i.icon)],
+      `INSERT INTO item (id, name, quality, icon, vendor_price)
+       SELECT * FROM unnest($1::int[], $2::text[], $3::smallint[], $4::text[], $5::int[])
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, quality = EXCLUDED.quality, icon = EXCLUDED.icon,
+         vendor_price = COALESCE(EXCLUDED.vendor_price, item.vendor_price)`,
+      [ids, items.map((i) => i.name), items.map((i) => i.quality), items.map((i) => i.icon), items.map((i) => i.vendorPrice ?? null)],
     );
     await tx.query("DELETE FROM item_name_miss WHERE id = ANY($1::int[])", [ids]);
   });
@@ -213,16 +218,107 @@ export async function recordNameMisses(db: Db, ids: number[], now: Date): Promis
   );
 }
 
-/** Ids tracked in item_state that have no item row yet and no name miss in the last 7 days. */
+/**
+ * Ids worth naming: tracked in item_state or used by a recipe (product or reagent) with no item row yet and no name miss
+ * in the last 7 days, plus vendor-sold reagents whose item row still lacks a vendor price.
+ */
 export async function unknownItemIds(db: Db, limit: number, now: Date = new Date()): Promise<number[]> {
   const { rows } = await db.query<{ item_id: number }>(
-    `SELECT DISTINCT s.item_id FROM item_state s
-      WHERE NOT EXISTS (SELECT 1 FROM item i WHERE i.id = s.item_id)
-        AND NOT EXISTS (SELECT 1 FROM item_name_miss m WHERE m.id = s.item_id AND m.checked_at > $2::timestamptz - make_interval(days => $3::int))
-      ORDER BY s.item_id LIMIT $1`,
-    [limit, now.toISOString(), MISS_RETRY_DAYS],
+    `SELECT item_id FROM (
+       SELECT s.item_id FROM item_state s
+        UNION SELECT crafted_item_id FROM recipe
+        UNION SELECT item_id FROM recipe_reagent
+     ) c
+      WHERE NOT EXISTS (SELECT 1 FROM item i WHERE i.id = c.item_id)
+        AND NOT EXISTS (SELECT 1 FROM item_name_miss m WHERE m.id = c.item_id AND m.checked_at > $2::timestamptz - make_interval(days => $3::int))
+      UNION
+     SELECT i.id FROM item i WHERE i.id = ANY($4::int[]) AND i.vendor_price IS NULL
+      ORDER BY 1 LIMIT $1`,
+    [limit, now.toISOString(), MISS_RETRY_DAYS, [...VENDOR_ITEM_IDS]],
   );
   return rows.map((r) => r.item_id);
+}
+
+export type RecipeRef = { recipeId: number; professionId: number; professionName: string };
+export type RecipeRow = {
+  id: number;
+  professionId: number;
+  professionName: string;
+  name: string;
+  craftedItemId: number;
+  craftedQuantity: number;
+  reagents: { itemId: number; quantity: number }[];
+};
+
+/** True when no recipes are waiting to be fetched and the last completed pass is absent or older than CONFIG.recipeSyncDays. */
+export async function recipeSyncDue(db: Db, now: Date): Promise<boolean> {
+  const { rows } = await db.query<{ pending: number; due: boolean }>(
+    `SELECT (SELECT count(*) FROM recipe_pending)::int AS pending,
+            COALESCE((SELECT completed_at FROM recipe_sync WHERE id) <= $1::timestamptz - make_interval(days => $2::int), true) AS due`,
+    [now.toISOString(), CONFIG.recipeSyncDays],
+  );
+  const r = rows[0]!;
+  return r.pending === 0 && r.due;
+}
+
+/** Replaces the recipe work queue. */
+export async function queueRecipes(db: Db, refs: RecipeRef[]): Promise<void> {
+  await db.tx(async (tx) => {
+    await tx.query("DELETE FROM recipe_pending");
+    if (refs.length === 0) return;
+    await tx.query(
+      `INSERT INTO recipe_pending (recipe_id, profession_id, profession_name)
+       SELECT * FROM unnest($1::int[], $2::int[], $3::text[]) ON CONFLICT DO NOTHING`,
+      [refs.map((r) => r.recipeId), refs.map((r) => r.professionId), refs.map((r) => r.professionName)],
+    );
+  });
+}
+
+export async function pendingRecipes(db: Db, limit: number): Promise<RecipeRef[]> {
+  const { rows } = await db.query<{ recipe_id: number; profession_id: number; profession_name: string }>(
+    "SELECT recipe_id, profession_id, profession_name FROM recipe_pending ORDER BY recipe_id LIMIT $1",
+    [limit],
+  );
+  return rows.map((r) => ({ recipeId: r.recipe_id, professionId: r.profession_id, professionName: r.profession_name }));
+}
+
+/** Stores fetched recipes and clears them (and the skipped ids) from the queue; an emptied queue marks the pass complete at `now`. */
+export async function saveRecipes(db: Db, saved: RecipeRow[], skipped: number[], now: Date): Promise<void> {
+  await db.tx(async (tx) => {
+    if (saved.length > 0) {
+      await tx.query(
+        `INSERT INTO recipe (id, profession_id, profession_name, name, crafted_item_id, crafted_quantity)
+         SELECT * FROM unnest($1::int[], $2::int[], $3::text[], $4::text[], $5::int[], $6::real[])
+         ON CONFLICT (id) DO UPDATE SET profession_id = EXCLUDED.profession_id, profession_name = EXCLUDED.profession_name,
+           name = EXCLUDED.name, crafted_item_id = EXCLUDED.crafted_item_id, crafted_quantity = EXCLUDED.crafted_quantity`,
+        [
+          saved.map((r) => r.id),
+          saved.map((r) => r.professionId),
+          saved.map((r) => r.professionName),
+          saved.map((r) => r.name),
+          saved.map((r) => r.craftedItemId),
+          saved.map((r) => r.craftedQuantity),
+        ],
+      );
+      await tx.query("DELETE FROM recipe_reagent WHERE recipe_id = ANY($1::int[])", [saved.map((r) => r.id)]);
+      const flat = saved.flatMap((r) => r.reagents.map((g) => ({ recipeId: r.id, ...g })));
+      if (flat.length > 0) {
+        await tx.query(
+          `INSERT INTO recipe_reagent (recipe_id, item_id, quantity)
+           SELECT * FROM unnest($1::int[], $2::int[], $3::int[])
+           ON CONFLICT (recipe_id, item_id) DO UPDATE SET quantity = EXCLUDED.quantity`,
+          [flat.map((g) => g.recipeId), flat.map((g) => g.itemId), flat.map((g) => g.quantity)],
+        );
+      }
+    }
+    await tx.query("DELETE FROM recipe_pending WHERE recipe_id = ANY($1::int[])", [[...saved.map((r) => r.id), ...skipped]]);
+    await tx.query(
+      `INSERT INTO recipe_sync (id, completed_at)
+       SELECT true, $1::timestamptz WHERE NOT EXISTS (SELECT 1 FROM recipe_pending)
+       ON CONFLICT (id) DO UPDATE SET completed_at = EXCLUDED.completed_at`,
+      [now.toISOString()],
+    );
+  });
 }
 
 export async function tableSizes(db: Db): Promise<{ table: string; bytes: number }[]> {

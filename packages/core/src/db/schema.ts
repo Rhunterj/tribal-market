@@ -67,6 +67,32 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
    )`,
   // Additive and idempotent: runs on every collector start against the live database. Median of the hourly lowest buyout (the norm Auctionator's price is compared with).
   "ALTER TABLE item_state ADD COLUMN IF NOT EXISTS median_low14 int",
+  // Crafts: recipes, their reagents, the sync work queue and the last completed pass. Vendor price is integer copper.
+  "ALTER TABLE item ADD COLUMN IF NOT EXISTS vendor_price int",
+  `CREATE TABLE IF NOT EXISTS recipe (
+     id int PRIMARY KEY,
+     profession_id int NOT NULL,
+     profession_name text NOT NULL,
+     name text NOT NULL,
+     crafted_item_id int NOT NULL,
+     crafted_quantity real NOT NULL
+   )`,
+  "CREATE INDEX IF NOT EXISTS recipe_profession_idx ON recipe (profession_id)",
+  `CREATE TABLE IF NOT EXISTS recipe_reagent (
+     recipe_id int NOT NULL,
+     item_id int NOT NULL,
+     quantity int NOT NULL,
+     PRIMARY KEY (recipe_id, item_id)
+   )`,
+  `CREATE TABLE IF NOT EXISTS recipe_pending (
+     recipe_id int PRIMARY KEY,
+     profession_id int NOT NULL,
+     profession_name text NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS recipe_sync (
+     id boolean PRIMARY KEY DEFAULT true,
+     completed_at timestamptz
+   )`,
 ];
 
-export const TABLES = ["item", "item_name_miss", "snapshot_mark", "hour_log", "price_hourly", "price_daily", "rhythm", "item_state"] as const;
+export const TABLES = ["item", "item_name_miss", "snapshot_mark", "hour_log", "price_hourly", "price_daily", "rhythm", "item_state", "recipe", "recipe_reagent", "recipe_pending", "recipe_sync"] as const;
