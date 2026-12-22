@@ -133,6 +133,20 @@ describe("searchItems", () => {
     expect((await searchItems(db, HOUSE, "Wizard's", 20)).map((i) => i.id)).toEqual([13468]);
   });
 
+  it("matches word by word, in any order, ignoring a possessive 's and apostrophes", async () => {
+    const db = await fixture();
+    await upsertItems(db, [
+      { id: 13468, name: "Wizard Oil", quality: 1, icon: null },
+      { id: 2589, name: "Lesser Wizard's Robe", quality: 2, icon: null },
+    ]);
+    const ids = async (q: string) => (await searchItems(db, HOUSE, q, 20)).map((i) => i.id);
+    expect(await ids("Wizard's oil")).toEqual([13468]);
+    expect(await ids("oil wizard")).toEqual([13468]);
+    expect(await ids("wizards robe")).toEqual([2589]);
+    expect(await ids("wizard")).toEqual([13468, 2589]); // "Wizard Oil" starts with the word, so it comes first
+    expect(await ids("wizard zzz")).toEqual([]);
+  });
+
   it("only returns items tracked for the house", async () => {
     const db = await fixture();
     expect(await searchItems(db, 99, "lotus", 20)).toEqual([]);

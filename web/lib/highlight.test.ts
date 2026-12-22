@@ -36,9 +36,27 @@ describe("highlightParts", () => {
 describe("highlightParts with apostrophes", () => {
   it("highlights a plain apostrophe in the name when a typographic one was typed", () => {
     expect(highlightParts("Wizard's Belt", "wizard\u2019s")).toEqual([
-      { text: "Wizard's", match: true },
-      { text: " Belt", match: false },
+      { text: "Wizard", match: true },
+      { text: "'s Belt", match: false },
     ]);
+  });
+
+  it("highlights each typed word, and looks through an apostrophe in the name", () => {
+    expect(highlightParts("Wizard Oil", "Wizard's oil")).toEqual([
+      { text: "Wizard", match: true },
+      { text: " ", match: false },
+      { text: "Oil", match: true },
+    ]);
+    expect(highlightParts("Lesser Wizard's Robe", "wizards robe")).toEqual([
+      { text: "Lesser ", match: false },
+      { text: "Wizard's", match: true },
+      { text: " ", match: false },
+      { text: "Robe", match: true },
+    ]);
+  });
+
+  it("merges overlapping matches", () => {
+    expect(highlightParts("Arrow", "arr rro")).toEqual([{ text: "Arro", match: true }, { text: "w", match: false }]);
   });
 });
 

@@ -57,6 +57,16 @@ describe("collectOnce", () => {
     expect([await count(db, "price_hourly"), await count(db, "price_daily"), await count(db, "item")]).toEqual(before);
   });
 
+  it("keeps fetching missing names on a run that finds no new snapshot", async () => {
+    const noNames: Api = { ...fakeApi(), fetchItem: async () => { throw new Error("names down"); } };
+    await collectOnce(db, noNames, { houseId: HOUSE, now: NOW });
+    expect(await count(db, "item")).toBe(0);
+    const second = await collectOnce(db, fakeApi(), { houseId: HOUSE, now: NOW });
+    expect(second).toMatchObject({ items: "unchanged", commodities: "unchanged", newSlots: 0 });
+    expect(second.namesFetched).toBeGreaterThan(0);
+    expect(await count(db, "item")).toBe(second.namesFetched);
+  });
+
   it("skips a snapshot whose Last-Modified is not newer than the mark, even if the API sends it", async () => {
     await collectOnce(db, fakeApi(), { houseId: HOUSE, now: NOW });
     const stale: Api = { ...fakeApi(), fetchSnapshot: async () => ({ status: "ok", lastModified: LAST_MODIFIED, body: fixture("house-items.json") }) };

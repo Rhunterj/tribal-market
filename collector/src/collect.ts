@@ -70,6 +70,9 @@ export async function collectOnce(
     } catch (err) {
       stageError = err;
     }
+  }
+  // Names are fetched on every run that reached Blizzard, new snapshot or not, so a backlog drains between snapshots.
+  if (ok.length > 0) {
     try {
       const { found, missed, failed } = await fetchNames(api, await unknownItemIds(db, NAMES_PER_RUN, opts.now));
       await upsertItems(db, found);

@@ -1,4 +1,4 @@
-import { normalizeSearch } from "../search.js";
+import { searchTokens } from "../search.js";
 import { CONFIG } from "../config.js";
 import type { AddonRow } from "../types.js";
 import { nowVerdict, rhythmWindows } from "../verdict.js";
@@ -95,12 +95,15 @@ export async function getHouseInfo(db: Db, houseId: number, now: Date): Promise<
 const escapeLike = (q: string) => q.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 export async function searchItems(db: Db, houseId: number, q: string, limit: number): Promise<ItemSummary[]> {
-  const term = normalizeSearch(q);
-  if (term === "") return [];
+  const tokens = searchTokens(q);
+  if (tokens.length === 0) return [];
+  // Every word must appear in the name, compared without apostrophes. $1 house, $2 limit, $3 prefix of the first word, $4.. words.
+  const plainName = `replace(i.name, '''', '')`;
+  const where = tokens.map((_, n) => `${plainName} ILIKE $${n + 4} ESCAPE '\\'`).join(" AND ");
   const { rows } = await db.query<SummaryRow>(
-    // Names that start with the term come first: that is what someone typing a name expects to see suggested.
-    `${TRACKED} AND i.name ILIKE $2 ESCAPE '\\' ORDER BY (i.name ILIKE $4 ESCAPE '\\') DESC, i.name, s.item_id LIMIT $3`,
-    [houseId, `%${escapeLike(term)}%`, limit, `${escapeLike(term)}%`],
+    // Names that start with the first word come first: that is what someone typing a name expects to see suggested.
+    `${TRACKED} AND ${where} ORDER BY (${plainName} ILIKE $3 ESCAPE '\\') DESC, i.name, s.item_id LIMIT $2`,
+    [houseId, limit, `${escapeLike(tokens[0]!)}%`, ...tokens.map((t) => `%${escapeLike(t)}%`)],
   );
   return rows.map(toSummary);
 }
