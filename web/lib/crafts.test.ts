@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseProfessionIds, reasonText, timingText } from "./crafts";
+import type { Craft } from "@tribal-market/core";
+import { groupByProfession, parseProfessionIds, profitText, reasonText, timingText, visibleCrafts } from "./crafts";
 
 describe("timingText", () => {
   it("labels a block as day and hours", () => {
@@ -28,4 +29,59 @@ describe("parseProfessionIds", () => {
     const raw = Array.from({ length: 30 }, (_, i) => i + 1).join(",");
     expect(parseProfessionIds(raw)).toHaveLength(20);
   });
+});
+
+const craft = (recipeId: number, professionId: number, productId: number, profit: number | null = null): Craft => ({
+  recipeId,
+  professionId,
+  name: `Recipe ${recipeId}`,
+  productId,
+  productName: null,
+  productQuality: null,
+  craftedQuantity: 1,
+  ingredients: [],
+  cost: null,
+  saleValue: null,
+  profit,
+  marginPct: null,
+  reason: null,
+  sell: { missing: "history" },
+  buy: { missing: "history" },
+});
+
+describe("groupByProfession", () => {
+  const professions = [
+    { id: 171, name: "Alchemy" },
+    { id: 185, name: "Cooking" },
+    { id: 333, name: "Enchanting" },
+  ];
+  const crafts = [craft(1, 185, 10), craft(2, 171, 11), craft(3, 185, 12), craft(4, 333, 13)];
+  it("follows the selected order and keeps the order received", () => {
+    const groups = groupByProfession(crafts, professions, [185, 171]);
+    expect(groups.map((g) => g.profession.id)).toEqual([185, 171]);
+    expect(groups[0]!.crafts.map((c) => c.recipeId)).toEqual([1, 3]);
+    expect(groups[1]!.crafts.map((c) => c.recipeId)).toEqual([2]);
+  });
+  it("omits unselected and unknown professions", () => {
+    expect(groupByProfession(crafts, professions, [333, 999]).map((g) => g.profession.id)).toEqual([333]);
+  });
+});
+
+describe("visibleCrafts", () => {
+  const crafts = [craft(1, 1, 10), craft(2, 1, 11), craft(3, 1, 12)];
+  it("returns everything unless only known is on", () => {
+    expect(visibleCrafts(crafts, new Set([11]), false)).toEqual(crafts);
+  });
+  it("keeps only crafts whose product is known", () => {
+    expect(visibleCrafts(crafts, new Set([11, 12]), true).map((c) => c.recipeId)).toEqual([2, 3]);
+    expect(visibleCrafts(crafts, new Set(), true)).toEqual([]);
+  });
+});
+
+describe("profitText", () => {
+  it("formats gains and losses", () => {
+    expect(profitText(craft(1, 1, 1, 53000))).toBe("5g 30s");
+    expect(profitText(craft(1, 1, 1, -1200))).toBe("-12s");
+  });
+  it("is empty without a profit", () => expect(profitText(craft(1, 1, 1, null))).toBe(""));
 });

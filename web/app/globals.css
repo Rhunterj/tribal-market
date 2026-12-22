@@ -5,6 +5,7 @@
   --text: #e4e7ec;
   --muted: #8f98a6;
   --accent: #e0a73a;
+  --loss: #ff8a80;
   color-scheme: dark;
 }
 
@@ -29,6 +30,8 @@ a { color: var(--accent); }
 .brand { color: var(--text); text-decoration: none; font-weight: 700; letter-spacing: 0.02em; }
 .brand { display: inline-flex; align-items: center; gap: 8px; }
 .brandIcon { border-radius: 6px; display: block; }
+.headLeft { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1.25rem; }
+.nav { display: flex; gap: 1rem; font-size: 0.9rem; }
 .muted { color: var(--muted); font-size: 0.875rem; }
 .stack > * + * { margin-top: 1.5rem; }
 .footer { margin-top: 2rem; color: var(--muted); font-size: 0.8125rem; }

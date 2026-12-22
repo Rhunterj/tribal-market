@@ -1,4 +1,5 @@
-import { blockLabel, type CraftReason, type Timing } from "@tribal-market/core";
+import { blockLabel, type Craft, type CraftReason, type Timing } from "@tribal-market/core";
+import { formatMoney } from "./format";
 import { parseIds } from "./ids";
 import { itemName } from "./text";
 
@@ -26,3 +27,17 @@ export function reasonText(r: CraftReason): string {
 
 /** Profession ids from a comma-separated query value: positive int4 values only, at most 20. */
 export const parseProfessionIds = (raw: string | null): number[] => parseIds(raw).slice(0, MAX_PROFESSION_IDS);
+
+/** The crafts of each selected profession, in selected order; crafts keep the order received. Unknown ids are skipped. */
+export function groupByProfession<P extends { id: number }>(crafts: Craft[], professions: P[], selectedIds: number[]): { profession: P; crafts: Craft[] }[] {
+  return selectedIds.flatMap((id) => {
+    const profession = professions.find((p) => p.id === id);
+    return profession ? [{ profession, crafts: crafts.filter((c) => c.professionId === id) }] : [];
+  });
+}
+
+/** All crafts, or with onlyKnown just those whose crafted item is in `known`. */
+export const visibleCrafts = (crafts: Craft[], known: Set<number>, onlyKnown: boolean): Craft[] => (onlyKnown ? crafts.filter((c) => known.has(c.productId)) : crafts);
+
+/** "5g 30s", "-12s"; empty when there is no profit. */
+export const profitText = (c: Craft): string => (c.profit === null ? "" : formatMoney(c.profit));

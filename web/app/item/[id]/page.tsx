@@ -4,6 +4,7 @@ import { CONFIG, rhythmWindows } from "@tribal-market/core";
 import { getHouseInfo, getItemDetail } from "@tribal-market/core/db";
 import PriceChart, { type ChartPoint } from "@/components/PriceChart";
 import RhythmHeatmap from "@/components/RhythmHeatmap";
+import SiteNav from "@/components/SiteNav";
 import VerdictBadge from "@/components/VerdictBadge";
 import WatchButton from "@/components/WatchButton";
 import { withDayGaps } from "@/lib/daily";
@@ -49,10 +50,13 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
   return (
     <main className="page">
       <header>
-        <Link href="/" className="brand">
-          <img src="/icon.svg" alt="" width={24} height={24} className="brandIcon" />
-          Tribal Market
-        </Link>
+        <div className="headLeft">
+          <Link href="/" className="brand">
+            <img src="/icon.svg" alt="" width={24} height={24} className="brandIcon" />
+            Tribal Market
+          </Link>
+          <SiteNav />
+        </div>
         <span className="muted">{faction()} auction house</span>
       </header>
       {banner && (

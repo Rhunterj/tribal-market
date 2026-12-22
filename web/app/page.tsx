@@ -2,6 +2,7 @@ import { isHouseStale } from "@tribal-market/core";
 import { getHouseInfo, getMovers } from "@tribal-market/core/db";
 import ItemTable from "@/components/ItemTable";
 import Search from "@/components/Search";
+import SiteNav from "@/components/SiteNav";
 import Watchlist from "@/components/Watchlist";
 import { db, faction, houseId } from "@/lib/db";
 import { toRow } from "@/lib/rows";
@@ -18,10 +19,13 @@ export default async function Home() {
   return (
     <main className="page">
       <header>
-        <span className="brand">
-          <img src="/icon.svg" alt="" width={24} height={24} className="brandIcon" />
-          Tribal Market
-        </span>
+        <div className="headLeft">
+          <span className="brand">
+            <img src="/icon.svg" alt="" width={24} height={24} className="brandIcon" />
+            Tribal Market
+          </span>
+          <SiteNav />
+        </div>
         <span className="muted">{faction()} auction house</span>
       </header>
       {banner && (
