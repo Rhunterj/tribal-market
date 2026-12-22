@@ -1,9 +1,10 @@
 .figure { margin: 0; }
 .caption { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.35rem; }
-.grid { display: grid; grid-template-columns: 2.5rem repeat(8, minmax(0, 1fr)); gap: 3px; max-width: 560px; }
-.rowGroup { display: contents; }
-.head { color: var(--muted); font-size: 0.6875rem; text-align: center; align-self: center; }
-.cell { height: 1.6rem; border-radius: 3px; }
+.grid { border-collapse: separate; border-spacing: 3px; width: 100%; max-width: 560px; table-layout: fixed; }
+.grid th:first-child, .grid td:first-child { width: 2.5rem; }
+.head { color: var(--muted); font-size: 0.75rem; font-weight: 400; text-align: center; padding: 0; }
+.cell { height: 1.6rem; border-radius: 3px; padding: 0; }
 .blank { background: repeating-linear-gradient(45deg, transparent 0 4px, var(--line) 4px 5px); border: 1px solid var(--line); box-sizing: border-box; }
 .legend { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-top: 0.5rem; font-size: 0.75rem; color: var(--muted); }
 .swatch { width: 1.1rem; height: 0.8rem; border-radius: 2px; display: inline-block; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { parseWatchlist, WATCHLIST_KEY } from "@/lib/watchlist";
+import { readWatchlist } from "@/lib/watchlist";
 import type { ItemRow } from "@/lib/rows";
 import ItemTable from "./ItemTable";
 
@@ -11,7 +11,7 @@ export default function Watchlist() {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    const saved = parseWatchlist(localStorage.getItem(WATCHLIST_KEY));
+    const saved = readWatchlist();
     setIds(saved);
     if (saved.length === 0) return;
     fetch(`/api/items?ids=${saved.join(",")}`)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addToWatchlist, parseWatchlist, removeFromWatchlist, WATCHLIST_KEY } from "./watchlist";
+import { addToWatchlist, parseWatchlist, readWatchlist, removeFromWatchlist, WATCHLIST_KEY, writeWatchlist } from "./watchlist";
 
 describe("watchlist", () => {
   it("uses the agreed storage key", () => expect(WATCHLIST_KEY).toBe("wowah.watchlist"));
@@ -14,4 +14,32 @@ describe("watchlist", () => {
     expect(addToWatchlist([1, 2], 2)).toEqual([1, 2]);
   });
   it("removes an id", () => expect(removeFromWatchlist([1, 2, 3], 2)).toEqual([1, 3]));
+});
+
+describe("storage guards", () => {
+  const memory = (initial: string | null = null) => {
+    let value = initial;
+    return { getItem: () => value, setItem: (_k: string, v: string) => void (value = v) };
+  };
+  const throwing = {
+    getItem: () => {
+      throw new Error("blocked");
+    },
+    setItem: () => {
+      throw new Error("quota");
+    },
+  };
+
+  it("reads the saved list from storage", () => expect(readWatchlist(memory("[4,5]"))).toEqual([4, 5]));
+  it("falls back to empty when reading throws", () => expect(readWatchlist(throwing)).toEqual([]));
+  it("falls back to empty when there is no storage", () => expect(readWatchlist(null)).toEqual([]));
+  it("writes the list as JSON and reports success", () => {
+    const s = memory();
+    expect(writeWatchlist([1, 2], s)).toBe(true);
+    expect(readWatchlist(s)).toEqual([1, 2]);
+  });
+  it("reports failure instead of throwing when writing fails", () => {
+    expect(writeWatchlist([1], throwing)).toBe(false);
+    expect(writeWatchlist([1], null)).toBe(false);
+  });
 });

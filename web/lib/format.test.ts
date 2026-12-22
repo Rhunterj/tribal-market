@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatMoney, formatPct } from "./format";
+import { formatMoney, formatPct, formatQty } from "./format";
 
 describe("formatMoney", () => {
   it.each([
@@ -26,4 +26,13 @@ describe("formatPct", () => {
   ])("formats %f as %s", (pct, expected) => {
     expect(formatPct(pct)).toBe(expected);
   });
+});
+
+describe("formatQty", () => {
+  it.each([
+    [12.3333, "12"],
+    [28842, "28,842"],
+    [0, "0"],
+    [999.6, "1,000"],
+  ])("formats %f as %s", (q, expected) => expect(formatQty(q)).toBe(expected));
 });

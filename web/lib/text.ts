@@ -70,3 +70,23 @@ export function hourLabel(t: number): string {
 export function dayLabel(day: string): string {
   return dayMonth.format(new Date(`${day}T12:00:00Z`));
 }
+
+/** "22 Dec 17:00 to now, 1 hour of data": what the hourly series really covers (first to last recorded hour). */
+export function coverageText(points: { t: number; has: boolean }[], now: number): string {
+  const recorded = points.filter((p) => p.has);
+  const first = recorded[0];
+  const last = recorded[recorded.length - 1];
+  if (!first || !last) return "No listings recorded yet";
+  const hours = Math.round((last.t - first.t) / 3_600_000) + 1;
+  const span = hours >= 48 ? `${Math.floor(hours / 24)} days` : `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  const end = now - last.t < 3_600_000 ? "now" : hourLabel(last.t);
+  return `${hourLabel(first.t)} to ${end}, ${span} of data`;
+}
+
+/** One-sentence accessible description of a price series: latest value and range. */
+export function chartSummary(values: (number | null)[], name: string): string {
+  const present = values.filter((v): v is number => v !== null);
+  if (present.length === 0) return "No prices recorded.";
+  const latest = present[present.length - 1]!;
+  return `Latest ${name.toLowerCase()} ${formatMoney(latest)}; range ${formatMoney(Math.min(...present))} to ${formatMoney(Math.max(...present))} over ${present.length} recorded ${present.length === 1 ? "point" : "points"}.`;
+}

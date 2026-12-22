@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageText, collectingNote, dayLabel, hourLabel, historyText, itemName, qualityColor, rhythmSentence, VERDICT_BADGE, verdictLine } from "./text";
+import { ageText, chartSummary, collectingNote, coverageText, dayLabel, hourLabel, historyText, itemName, qualityColor, rhythmSentence, VERDICT_BADGE, verdictLine } from "./text";
 
 describe("itemName", () => {
   it("uses the name when known", () => expect(itemName({ id: 5, name: "Black Lotus" })).toBe("Black Lotus"));
@@ -79,4 +79,40 @@ describe("time labels", () => {
     expect(hourLabel(Date.UTC(2026, 11, 22, 13))).toBe("22 Dec 14:00");
   });
   it("shows a calendar day without a time", () => expect(dayLabel("2026-12-22")).toBe("22 Dec"));
+});
+
+describe("coverageText", () => {
+  const now = Date.UTC(2026, 11, 22, 16, 30);
+  const h = (hour: number) => Date.UTC(2026, 11, 22, hour);
+  it("describes a single hour of data", () => {
+    expect(coverageText([{ t: h(16), has: true }], now)).toBe("22 Dec 17:00 to now, 1 hour of data");
+  });
+  it("uses first and last recorded hours, ignoring empty ones", () => {
+    const pts = [
+      { t: h(10), has: false },
+      { t: h(12), has: true },
+      { t: h(13), has: false },
+      { t: h(15), has: true },
+      { t: h(16), has: false },
+    ];
+    expect(coverageText(pts, now)).toBe("22 Dec 13:00 to 22 Dec 16:00, 4 hours of data");
+  });
+  it("switches to days for long spans", () => {
+    const pts = [{ t: h(0) - 4 * 86_400_000, has: true }, { t: h(16), has: true }];
+    expect(coverageText(pts, now)).toBe("18 Dec 01:00 to now, 4 days of data");
+  });
+  it("says so when nothing is recorded", () => expect(coverageText([{ t: h(1), has: false }], now)).toBe("No listings recorded yet"));
+});
+
+describe("chartSummary", () => {
+  it("states latest value and range", () => {
+    expect(chartSummary([null, 100, 20000, null, 5000], "Listed at")).toBe(
+      "Latest listed at 50s; range 1s to 2g over 3 recorded points.",
+    );
+  });
+  it("copes with no data", () => expect(chartSummary([null], "Listed at")).toBe("No prices recorded."));
+});
+
+describe("chartSummary grammar", () => {
+  it("uses the singular for one point", () => expect(chartSummary([100], "Typical")).toBe("Latest typical 1s; range 1s to 1s over 1 recorded point."));
 });

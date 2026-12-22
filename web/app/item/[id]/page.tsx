@@ -10,7 +10,8 @@ import { withDayGaps } from "@/lib/daily";
 import { db, houseId } from "@/lib/db";
 import { parseItemId } from "@/lib/ids";
 import { toRow } from "@/lib/rows";
-import { collectingNote, dayLabel, hourLabel, itemName, qualityColor, rhythmSentence, verdictLine } from "@/lib/text";
+import { heatmapStatus } from "@/lib/heat";
+import { collectingNote, coverageText, dayLabel, hourLabel, itemName, qualityColor, rhythmSentence, verdictLine } from "@/lib/text";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,8 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
     upper: point?.high ?? null,
     qty: point?.avgQty ?? null,
   }));
+  const heat = heatmapStatus(house.weeksOfData, windows !== null);
+  const coverage = coverageText(detail.hourly.map((h) => ({ t: h.t, has: h.market !== null || h.low !== null || h.qty !== null })), now.getTime());
   const thin = row.verdict === "insufficient" || house.weeksOfData < CONFIG.rhythmMinWeeks;
 
   return (
@@ -63,7 +66,8 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
       <p className="muted">Prices are listings, not completed sales. Times are EU server time.</p>
       {thin && <p className="muted">{collectingNote(house.firstHour)}</p>}
 
-      <h2>Price, last {CONFIG.hourlyRetentionDays} days, hourly</h2>
+      <h2>Price, hourly</h2>
+      <p className="muted">{coverage}</p>
       {hourly.length > 0 ? (
         <PriceChart points={hourly} kind="hourly" caption="Listed at (line), lowest buyout (faint line), quantity (bars)" />
       ) : (
@@ -78,7 +82,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
       )}
 
       <h2>Weekly pattern</h2>
-      <RhythmHeatmap rhythm={rhythm} />
+      <RhythmHeatmap rhythm={rhythm} muted={heat.muted} note={heat.note} />
     </main>
   );
 }

@@ -28,3 +28,8 @@ export function formatPct(pct: number): string {
   if (n === 0) return "0%";
   return `${n > 0 ? "+" : ""}${n}%`;
 }
+
+/** A quantity as a whole number with thousands separators: 28842 -> "28,842". */
+export function formatQty(qty: number): string {
+  return Math.round(qty).toLocaleString("en-GB");
+}

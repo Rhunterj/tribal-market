@@ -1,26 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { addToWatchlist, parseWatchlist, removeFromWatchlist, WATCHLIST_KEY } from "@/lib/watchlist";
+import { addToWatchlist, readWatchlist, removeFromWatchlist, writeWatchlist } from "@/lib/watchlist";
 import styles from "./WatchButton.module.css";
 
 export default function WatchButton({ id }: { id: number }) {
   const [watched, setWatched] = useState<boolean | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   useEffect(() => {
-    setWatched(parseWatchlist(localStorage.getItem(WATCHLIST_KEY)).includes(id));
+    setWatched(readWatchlist().includes(id));
   }, [id]);
 
   function toggle() {
-    const current = parseWatchlist(localStorage.getItem(WATCHLIST_KEY));
+    const current = readWatchlist();
     const next = current.includes(id) ? removeFromWatchlist(current, id) : addToWatchlist(current, id);
-    localStorage.setItem(WATCHLIST_KEY, JSON.stringify(next));
-    setWatched(next.includes(id));
+    const saved = writeWatchlist(next);
+    setSaveFailed(!saved);
+    if (saved) setWatched(next.includes(id));
   }
 
   return (
-    <button type="button" className={styles.button} onClick={toggle} disabled={watched === null} aria-pressed={watched === true}>
-      {watched ? "Remove from watchlist" : "Add to watchlist"}
-    </button>
+    <span>
+      <button type="button" className={styles.button} onClick={toggle} disabled={watched === null} aria-pressed={watched === true}>
+        {watched ? "Remove from watchlist" : "Add to watchlist"}
+      </button>
+      {saveFailed && <span className="muted" role="alert"> Could not save: browser storage is unavailable.</span>}
+    </span>
   );
 }

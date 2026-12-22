@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bandPaths, linePaths, xAt, yDomain } from "./series";
+import { bandPaths, linePaths, tickCount, tickIndexes, xAt, yDomain } from "./series";
 
 const x = (i: number) => i * 10;
 const y = (v: number) => 100 - v;
@@ -67,5 +67,25 @@ describe("yDomain", () => {
   it("falls back to a default range when there is no data", () => {
     const [lo, hi] = yDomain([]);
     expect(hi).toBeGreaterThan(lo);
+  });
+});
+
+describe("tickCount", () => {
+  it("fits fewer x labels into narrow charts", () => {
+    expect(tickCount(320)).toBe(3);
+    expect(tickCount(800)).toBe(6);
+  });
+  it("never goes below 2 or above 6", () => {
+    expect(tickCount(50)).toBe(2);
+    expect(tickCount(5000)).toBe(6);
+  });
+});
+
+describe("tickIndexes", () => {
+  it("spreads indexes evenly including both ends", () => expect(tickIndexes(101, 3)).toEqual([0, 50, 100]));
+  it("de-duplicates for short series", () => {
+    expect(tickIndexes(1, 5)).toEqual([0]);
+    expect(tickIndexes(3, 5)).toEqual([0, 1, 2]);
+    expect(tickIndexes(0, 5)).toEqual([]);
   });
 });

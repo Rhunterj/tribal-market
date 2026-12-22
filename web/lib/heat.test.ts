@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { heatCells, heatColor } from "./heat";
+import { heatCells, heatColor, heatmapStatus } from "./heat";
 
 describe("heatColor", () => {
   it("is null for an invalid block", () => expect(heatColor(null)).toBeNull());
@@ -38,4 +38,17 @@ describe("heatCells", () => {
     expect(cells[0]![0]!.title).toBe("Mon 00:00-03:00: not enough data");
     expect(cells[0]![0]!.color).toBeNull();
   });
+});
+
+describe("heatmapStatus", () => {
+  it("is muted with the weeks line while history is short", () => {
+    expect(heatmapStatus(2, false)).toEqual({ muted: true, note: "Weekly pattern appears after 3 weeks of history." });
+  });
+  it("shows colours with a noise line when history is enough but no pattern", () => {
+    expect(heatmapStatus(4, false)).toEqual({
+      muted: false,
+      note: "No clear weekly pattern yet: the differences below are within normal noise.",
+    });
+  });
+  it("adds no note when there is a clear pattern", () => expect(heatmapStatus(4, true)).toEqual({ muted: false, note: null }));
 });

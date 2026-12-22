@@ -19,3 +19,34 @@ export function parseWatchlist(raw: string | null): number[] {
 
 export const addToWatchlist = (ids: number[], id: number): number[] => (ids.includes(id) ? ids : [...ids, id]);
 export const removeFromWatchlist = (ids: number[], id: number): number[] => ids.filter((x) => x !== id);
+
+type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
+
+/** The browser's localStorage, or null when it is unavailable or blocked (accessing it can itself throw). */
+function browserStorage(): Storage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Saved watchlist; an empty list when storage is missing, blocked or unreadable. */
+export function readWatchlist(storage: Storage | null = browserStorage()): number[] {
+  try {
+    return parseWatchlist(storage?.getItem(WATCHLIST_KEY) ?? null);
+  } catch {
+    return [];
+  }
+}
+
+/** Saves the watchlist; false (never a throw) when storage is missing, blocked or full. */
+export function writeWatchlist(ids: number[], storage: Storage | null = browserStorage()): boolean {
+  try {
+    if (!storage) return false;
+    storage.setItem(WATCHLIST_KEY, JSON.stringify(ids));
+    return true;
+  } catch {
+    return false;
+  }
+}

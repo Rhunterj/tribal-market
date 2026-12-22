@@ -1,4 +1,4 @@
-import { blockLabel } from "@wowah/core";
+import { blockLabel, CONFIG } from "@wowah/core";
 import { formatPct } from "./format";
 
 const SCALE = 0.25; // ±25% against the norm is the full colour
@@ -34,4 +34,13 @@ export function heatCells(averages: (number | null)[]): HeatCell[][] {
       };
     }),
   );
+}
+
+/** What to say about the heatmap, and whether to draw it muted, given the history so far and whether a clear window exists. */
+export function heatmapStatus(weeksOfData: number, hasClearPattern: boolean): { muted: boolean; note: string | null } {
+  if (weeksOfData < CONFIG.rhythmMinWeeks) {
+    return { muted: true, note: `Weekly pattern appears after ${CONFIG.rhythmMinWeeks} weeks of history.` };
+  }
+  if (!hasClearPattern) return { muted: false, note: "No clear weekly pattern yet: the differences below are within normal noise." };
+  return { muted: false, note: null };
 }

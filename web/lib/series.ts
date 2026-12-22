@@ -51,3 +51,15 @@ export function yDomain(values: number[]): [number, number] {
   const pad = hi === lo ? Math.max(1, hi * 0.1) : (hi - lo) * 0.08;
   return [Math.max(0, Math.floor(lo - pad)), Math.ceil(hi + pad)];
 }
+
+/** How many x-axis labels fit a chart of this pixel width (about 100 px each), between 2 and 6. */
+export function tickCount(width: number): number {
+  return Math.max(2, Math.min(6, Math.floor(width / 100)));
+}
+
+/** Up to `count` evenly spaced point indexes out of n, always including the first and last. */
+export function tickIndexes(n: number, count: number): number[] {
+  if (n <= 0) return [];
+  if (n <= count) return Array.from({ length: n }, (_, i) => i);
+  return [...new Set(Array.from({ length: count }, (_, i) => Math.round((i * (n - 1)) / (count - 1))))];
+}
