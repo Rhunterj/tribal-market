@@ -254,16 +254,6 @@ describe("Lines with the player's own scan", () => {
   });
 });
 
-describe("IdLine", () => {
-  it("labels a whole positive item number", () => {
-    expect(run("return TribalMarket_Format.IdLine(288206)")).toEqual(["Item ID: 288206"]);
-  });
-
-  it("gives nil for anything else", () => {
-    expect(run("return TribalMarket_Format.IdLine(nil), TribalMarket_Format.IdLine(0), TribalMarket_Format.IdLine(1.5), TribalMarket_Format.IdLine('7'), TribalMarket_Format.IdLine(0/0)")).toEqual([undefined, undefined, undefined, undefined, undefined]);
-  });
-});
-
 describe("Status", () => {
   const status = (dataExpr: string, faction = "nil") => run(`return TribalMarket_Format.Status(${dataExpr}, ${NOW}, ${faction})`);
 

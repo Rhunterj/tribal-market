@@ -105,12 +105,6 @@ function TribalMarket_Format.ForOtherFaction(data, playerFaction)
     and type(playerFaction) == "string" and playerFaction ~= data.faction
 end
 
--- The item's number, which is what finds it on the dashboard when Blizzard publishes no name for it; nil when not a valid id.
-function TribalMarket_Format.IdLine(itemId)
-  if not isNumber(itemId) or itemId ~= math.floor(itemId) or itemId <= 0 then return nil end
-  return "Item ID: " .. string.format("%d", itemId)
-end
-
 local NO_DATA = "Tribal Market: no data yet. Run the sync script."
 
 -- The /tribalmarket message: item count and data age, which faction the data is for, or that there is none.
