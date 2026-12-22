@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { blockOf } from "../src/slots.js";
-import { blockAverages, nowVerdict, rhythmWindows } from "../src/verdict.js";
+import { blockAverages, isHouseStale, nowVerdict, rhythmWindows } from "../src/verdict.js";
+
+const LAST_HOUR = new Date("2026-12-22T10:00:00Z");
+const HOUR = 3600_000;
 
 describe("nowVerdict", () => {
-  const base = { daysOfData: 20, hoursListed14d: 300, hoursObserved14d: 336 };
+  const base = { daysOfData: 20, hoursListed14d: 300, hoursObserved14d: 336, latestAt: LAST_HOUR, lastHour: LAST_HOUR, now: null };
 
   it("is good at +10% and bad at -10%, inclusive", () => {
     const good = nowVerdict({ ...base, latestMarket: 1100, median14: 1000 });
@@ -20,8 +23,45 @@ describe("nowVerdict", () => {
   it("is insufficient without usable prices", () => {
     expect(nowVerdict({ ...base, latestMarket: 5000, median14: 0 })).toEqual({ verdict: "insufficient", pct: null });
     expect(nowVerdict({ ...base, latestMarket: 5000, median14: null }).verdict).toBe("insufficient");
-    expect(nowVerdict({ ...base, latestMarket: null, median14: 1000 }).verdict).toBe("insufficient");
   });
+
+  it("is unlisted, with no percentage, when the latest price is older than the house's last hour minus one hour", () => {
+    // Listed for the first 6 of the last 14 days (passes the share rule), gone for 8 days.
+    const gone = { ...base, hoursListed14d: 144, latestMarket: 1200, median14: 1000, latestAt: new Date(LAST_HOUR.getTime() - 8 * 24 * HOUR) };
+    expect(nowVerdict(gone)).toEqual({ verdict: "unlisted", pct: null });
+    expect(nowVerdict({ ...gone, latestAt: new Date(LAST_HOUR.getTime() - 2 * HOUR) })).toEqual({ verdict: "unlisted", pct: null });
+    // One hour of tolerance: items and commodities can land in adjacent hour buckets.
+    expect(nowVerdict({ ...gone, latestAt: new Date(LAST_HOUR.getTime() - HOUR) }).verdict).toBe("good");
+  });
+
+  it("is unlisted when there is no latest price, or no observed hour at all", () => {
+    expect(nowVerdict({ ...base, latestMarket: null, latestAt: null, median14: 1000 })).toEqual({ verdict: "unlisted", pct: null });
+    expect(nowVerdict({ ...base, latestMarket: 1200, median14: 1000, lastHour: null })).toEqual({ verdict: "unlisted", pct: null });
+  });
+
+  it("says unlisted rather than not enough data for a thin item that is gone", () => {
+    expect(nowVerdict({ ...base, daysOfData: 1, latestMarket: 1200, median14: 1000, latestAt: new Date(LAST_HOUR.getTime() - 5 * HOUR) }).verdict).toBe("unlisted");
+  });
+
+  it("is stale, with no percentage, when the house's last hour is older than staleHours at `now`", () => {
+    const item = { ...base, latestMarket: 2000, median14: 1000 };
+    expect(nowVerdict({ ...item, now: new Date(LAST_HOUR.getTime() + 24 * HOUR) }).verdict).toBe("good");
+    expect(nowVerdict({ ...item, now: new Date(LAST_HOUR.getTime() + 24 * HOUR + 1) })).toEqual({ verdict: "stale", pct: null });
+    // `now: null` leaves staleness to the consumer (the addon judges the file's age itself).
+    expect(nowVerdict({ ...item, now: null }).verdict).toBe("good");
+  });
+});
+
+describe("isHouseStale", () => {
+  it("is stale only past CONFIG.staleHours after the last observed hour", () => {
+    expect(isHouseStale(LAST_HOUR, new Date(LAST_HOUR.getTime() + 24 * HOUR))).toBe(false);
+    expect(isHouseStale(LAST_HOUR, new Date(LAST_HOUR.getTime() + 24 * HOUR + 1))).toBe(true);
+    expect(isHouseStale(null, LAST_HOUR)).toBe(false);
+  });
+});
+
+describe("nowVerdict listing coverage", () => {
+  const base = { daysOfData: 20, hoursListed14d: 300, hoursObserved14d: 336, latestAt: LAST_HOUR, lastHour: LAST_HOUR, now: null };
 
   it("is insufficient with too little history or listing coverage", () => {
     expect(nowVerdict({ ...base, daysOfData: 2, latestMarket: 2000, median14: 1000 }).verdict).toBe("insufficient");

@@ -56,6 +56,15 @@ describe("getHouseInfo", () => {
     expect(info.weeksOfData).toBeCloseTo((6 * 24 + 12) / 168, 5);
   });
 
+  it("counts observed hours in the same window as item_state's listed hours, whenever it is asked", async () => {
+    const db = await fixture();
+    const later = await getHouseInfo(db, HOUSE, new Date(NOW.getTime() + 10 * 24 * HOUR));
+    expect(later.hoursObserved14d).toBe(6 * 24 + 13);
+    // 7000 is listed in every observed hour: numerator and denominator describe the same hours.
+    const [flat] = await getItemStates(db, HOUSE, [7000]);
+    expect(flat!.hoursListed14d).toBe(later.hoursObserved14d);
+  });
+
   it("is empty for an unknown house", async () => {
     const db = await fixture();
     expect(await getHouseInfo(db, 99, NOW)).toEqual({ firstHour: null, lastHour: null, hoursObserved14d: 0, weeksOfData: 0 });
@@ -88,7 +97,7 @@ describe("getItemStates", () => {
   it("returns name null for an item without an item row", async () => {
     const db = await fixture();
     const [row] = await getItemStates(db, HOUSE, [100]);
-    expect(row).toMatchObject({ id: 100, name: null, quality: null, icon: null, latestMarket: 1100, daysOfData: 7 });
+    expect(row).toMatchObject({ id: 100, name: null, quality: null, icon: null, latestMarket: 1100, daysOfData: 6 });
     expect(row!.latestAt).toEqual(new Date("2026-12-21T12:00:00Z"));
   });
 
@@ -153,7 +162,34 @@ describe("getAddonRows", () => {
     expect(rows.find((r) => r.id === 13468)).toMatchObject({ best: 54, worst: 9 });
     expect(rows.find((r) => r.id === 13463)).toMatchObject({ best: null, worst: null });
   });
+
+  it("omits an item whose latest price is older than the house's last hour minus one hour", async () => {
+    const db = await fixture();
+    await seedGone(db);
+    const { rows } = await getAddonRows(db, HOUSE, NOW);
+    expect(rows.map((r) => r.id)).toContain(301); // gone exactly one hour: inside the tolerance
+    expect(rows.map((r) => r.id)).not.toContain(300);
+  });
+
+  it("keeps items when the house is stale: the addon judges the file's age itself", async () => {
+    const db = await fixture();
+    const { rows } = await getAddonRows(db, HOUSE, new Date(NOW.getTime() + 3 * 24 * HOUR));
+    expect(rows.map((r) => r.id).sort((a, b) => a - b)).toEqual([100, 7000, 13463, 13468]);
+  });
 });
+
+/** 300: listed for most of the window but absent for the last 8 hours. 301: absent only in the last hour. */
+async function seedGone(db: Db) {
+  const end = Math.floor(NOW.getTime() / HOUR) * HOUR;
+  for (let t = daysAgo(6).getTime(); t <= end; t += HOUR) {
+    const ago = (end - t) / HOUR;
+    const points = new Map<number, ItemPoint>();
+    if (ago >= 8) points.set(300, pt(ago < 12 ? 5000 : 1000)); // last seen high: would be "good" if still listed
+    if (ago >= 1) points.set(301, pt(1000));
+    await writeHour(db, { houseId: HOUSE, kind: "commodities", hour: new Date(t), lastModified: new Date(t), points });
+  }
+  await refreshState(db, HOUSE, NOW);
+}
 
 describe("getMovers", () => {
   it("orders by absolute percentage against the norm, sufficient data only", async () => {
@@ -161,5 +197,16 @@ describe("getMovers", () => {
     const movers = await getMovers(db, HOUSE, 10, NOW);
     expect(movers.map((m) => m.id)).toEqual([13468, 13463, 100, 7000]);
     expect((await getMovers(db, HOUSE, 2, NOW)).map((m) => m.id)).toEqual([13468, 13463]);
+  });
+
+  it("leaves out items that are not currently listed", async () => {
+    const db = await fixture();
+    await seedGone(db);
+    expect((await getMovers(db, HOUSE, 10, NOW)).map((m) => m.id)).not.toContain(300);
+  });
+
+  it("is empty when the house's data is older than staleHours", async () => {
+    const db = await fixture();
+    expect(await getMovers(db, HOUSE, 10, new Date(NOW.getTime() + (CONFIG.staleHours + 1) * HOUR))).toEqual([]);
   });
 });

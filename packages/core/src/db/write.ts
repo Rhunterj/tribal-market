@@ -122,8 +122,17 @@ export async function writeHour(
   });
 }
 
-/** Recomputes item_state for every item of the house from the last 14 days of hourly data. */
+/**
+ * Recomputes item_state for every item of the house from the 14 days of hourly data ending at the house's last
+ * observed hour (at or before `now`), the same window getHouseInfo counts observed hours in.
+ * days_of_data is whole days elapsed from the item's first observed hour to that last hour.
+ */
 export async function refreshState(db: Db, houseId: number, now: Date): Promise<void> {
+  const last = await db.query<{ hour: Date | null }>("SELECT max(hour) AS hour FROM hour_log WHERE house_id = $1 AND hour <= $2::timestamptz", [
+    houseId,
+    now.toISOString(),
+  ]);
+  const anchor = last.rows[0]?.hour ?? now;
   await db.query(
     `WITH flat AS (
        SELECT p.item_id, t.m, t.l, t.q,
@@ -146,16 +155,24 @@ export async function refreshState(db: Db, houseId: number, now: Date): Promise<
        SELECT item_id FROM agg UNION SELECT item_id FROM item_state WHERE house_id = $1
      ), first_day AS (
        SELECT item_id, min(day) AS d FROM price_daily WHERE house_id = $1 GROUP BY item_id
+     ), first_seen AS (
+       -- The first listed hour of the first day; that day's hourly row may be pruned (then the item is old anyway).
+       SELECT f.item_id,
+              ((f.d + COALESCE((SELECT min(t.i) - 1
+                                  FROM price_hourly p CROSS JOIN LATERAL unnest(p.market) WITH ORDINALITY AS t(m, i)
+                                 WHERE p.item_id = f.item_id AND p.house_id = $1 AND p.day = f.d AND t.m IS NOT NULL), 0)
+                      * interval '1 hour') AT TIME ZONE 'UTC') AS ts
+         FROM first_day f
      )
      INSERT INTO item_state (item_id, house_id, latest_market, latest_low, latest_qty, latest_at, median14, days_of_data, hours_listed_14d)
      SELECT ids.item_id, $1, agg.latest_market, agg.latest_low, agg.latest_qty, agg.latest_at, agg.median14,
-            COALESCE($3::date - first_day.d + 1, 0), COALESCE(agg.hours, 0)
-       FROM ids LEFT JOIN agg USING (item_id) LEFT JOIN first_day USING (item_id)
+            COALESCE(GREATEST(floor(extract(epoch FROM $2::timestamptz - first_seen.ts) / 86400), 0)::int, 0), COALESCE(agg.hours, 0)
+       FROM ids LEFT JOIN agg USING (item_id) LEFT JOIN first_seen USING (item_id)
      ON CONFLICT (item_id, house_id) DO UPDATE
        SET latest_market = EXCLUDED.latest_market, latest_low = EXCLUDED.latest_low, latest_qty = EXCLUDED.latest_qty,
            latest_at = EXCLUDED.latest_at, median14 = EXCLUDED.median14,
            days_of_data = EXCLUDED.days_of_data, hours_listed_14d = EXCLUDED.hours_listed_14d`,
-    [houseId, now.toISOString(), utcDate(now)],
+    [houseId, anchor.toISOString(), utcDate(anchor)],
   );
 }
 

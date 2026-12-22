@@ -1,17 +1,44 @@
 import { CONFIG } from "./config.js";
 
-export type NowVerdict = "good" | "bad" | "normal" | "insufficient";
+/**
+ * "unlisted": the item is not in the house's latest snapshot, so its last price is history, not a listing.
+ * "stale": the house itself has not been observed for more than CONFIG.staleHours; nothing is judged.
+ */
+export type NowVerdict = "good" | "bad" | "normal" | "insufficient" | "unlisted" | "stale";
 
+const HOUR_MS = 3600_000;
+/** Items and commodities are separate snapshots and can land in adjacent hour buckets. */
+const LISTED_TOLERANCE_MS = HOUR_MS;
+
+/** True when the house's last observed hour is more than CONFIG.staleHours before `now`. No data at all is not "stale". */
+export function isHouseStale(lastHour: Date | null, now: Date): boolean {
+  return lastHour !== null && now.getTime() - lastHour.getTime() > CONFIG.staleHours * HOUR_MS;
+}
+
+/** True when the item's latest price is from the house's last observed hour (or the hour before it). */
+export function isCurrentlyListed(latestAt: Date | null, lastHour: Date | null): boolean {
+  return latestAt !== null && lastHour !== null && latestAt.getTime() >= lastHour.getTime() - LISTED_TOLERANCE_MS;
+}
+
+/**
+ * The one "now vs norm" verdict, used by the web badge, /api/items, movers and the addon file.
+ * `lastHour` is the house's last observed hour; `now` is the request time, or null to leave staleness to the
+ * consumer (the addon file: the game judges the file's age itself).
+ */
 export function nowVerdict(s: {
   latestMarket: number | null;
+  latestAt: Date | null;
   median14: number | null;
   daysOfData: number;
   hoursListed14d: number;
   hoursObserved14d: number;
+  lastHour: Date | null;
+  now: Date | null;
 }): { verdict: NowVerdict; pct: number | null } {
+  if (s.now !== null && isHouseStale(s.lastHour, s.now)) return { verdict: "stale", pct: null };
   const { latestMarket, median14 } = s;
+  if (latestMarket === null || !isCurrentlyListed(s.latestAt, s.lastHour)) return { verdict: "unlisted", pct: null };
   if (
-    latestMarket === null ||
     median14 === null ||
     median14 <= 0 ||
     s.daysOfData < CONFIG.minDays ||

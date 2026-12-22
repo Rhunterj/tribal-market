@@ -113,6 +113,17 @@ describe("writeHour", () => {
     expect(rows[0]!.n.reduce((a, b) => a + b, 0)).toBe(1);
   });
 
+  it("skips rhythm for an item first seen 26 hours ago, even though that spans 3 calendar days", async () => {
+    const db = await fresh();
+    for (let t = at("2026-12-18T23:00:00Z").getTime(); t <= at("2026-12-20T00:00:00Z").getTime(); t += 3600_000) {
+      await write(db, new Date(t), [[100, pt(1000)]]);
+    }
+    await refreshState(db, 1, at("2026-12-20T00:30:00Z"));
+    await write(db, at("2026-12-20T01:00:00Z"), [[100, pt(1200)]]);
+    const { rows } = await db.query<{ n: number[] }>("SELECT n FROM rhythm");
+    expect(rows.every((r) => r.n.every((v) => v === 0))).toBe(true);
+  });
+
   it("skips rhythm with fewer than minDays of history", async () => {
     const db = await fresh();
     await seed(db, "2026-12-21", 2, () => [[100, pt(1000)]]);
@@ -138,9 +149,31 @@ describe("refreshState", () => {
     await refreshState(db, 1, at("2026-12-20T23:30:00Z"));
     const { rows } = await db.query<Record<string, unknown>>("SELECT * FROM item_state ORDER BY item_id");
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ item_id: 100, latest_market: 1000, latest_low: 900, latest_qty: 5, median14: 1000, hours_listed_14d: 96, days_of_data: 4 });
+    // First seen 2026-12-17 00:00, last hour 2026-12-20 23:00: 95 hours, so 3 whole days (not 4 calendar days).
+    expect(rows[0]).toMatchObject({ item_id: 100, latest_market: 1000, latest_low: 900, latest_qty: 5, median14: 1000, hours_listed_14d: 96, days_of_data: 3 });
     expect(rows[0]!.latest_at).toEqual(at("2026-12-20T23:00:00Z"));
     expect(rows[1]).toMatchObject({ item_id: 200, hours_listed_14d: 3, median14: 50, latest_market: 50 });
+  });
+
+  it("counts days of data as whole days elapsed since the item's first observed hour", async () => {
+    const db = await fresh();
+    const daysAt = async (lastHour: string) => {
+      await write(db, at(lastHour), [[100, pt(1000)]]);
+      await refreshState(db, 1, at(lastHour));
+      return (await db.query<{ days_of_data: number }>("SELECT days_of_data FROM item_state WHERE item_id = 100")).rows[0]!.days_of_data;
+    };
+    await write(db, at("2026-12-18T23:00:00Z"), [[100, pt(1000)]]);
+    expect(await daysAt("2026-12-20T01:00:00Z")).toBe(1); // 26 hours, though it touches 3 UTC calendar days
+    expect(await daysAt("2026-12-21T22:00:00Z")).toBe(2); // 71 hours
+    expect(await daysAt("2026-12-21T23:00:00Z")).toBe(3); // exactly 72 hours
+  });
+
+  it("anchors the 14-day window at the house's last observed hour, not at the refresh time", async () => {
+    const db = await fresh();
+    await seed(db, "2026-12-21", 4, () => [[100, pt(1000)]]);
+    await refreshState(db, 1, at("2027-01-02T23:30:00Z")); // run time well after the last hour (2026-12-20 23:00)
+    const { rows } = await db.query<Record<string, unknown>>("SELECT hours_listed_14d, days_of_data FROM item_state");
+    expect(rows).toEqual([{ hours_listed_14d: 96, days_of_data: 3 }]);
   });
 
   it("keeps a row, with cleared figures, for items with no data in the last 14 days", async () => {
@@ -148,10 +181,12 @@ describe("refreshState", () => {
     await write(db, at("2026-11-01T10:00:00Z"), [[100, pt(500)]]);
     await refreshState(db, 1, at("2026-11-02T00:00:00Z"));
     expect((await db.query<{ latest_market: number }>("SELECT latest_market FROM item_state")).rows[0]!.latest_market).toBe(500);
+    await write(db, at("2026-12-21T00:00:00Z"), [[200, pt(900)]]);
     await refreshState(db, 1, at("2026-12-21T00:00:00Z"));
-    const { rows } = await db.query<Record<string, unknown>>("SELECT * FROM item_state");
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ latest_market: null, latest_low: null, latest_qty: null, latest_at: null, median14: null, hours_listed_14d: 0, days_of_data: 51 });
+    const { rows } = await db.query<Record<string, unknown>>("SELECT * FROM item_state ORDER BY item_id");
+    expect(rows).toHaveLength(2);
+    // First seen 2026-11-01 10:00, last hour 2026-12-21 00:00: 49 days 14 hours.
+    expect(rows[0]).toMatchObject({ item_id: 100, latest_market: null, latest_low: null, latest_qty: null, latest_at: null, median14: null, hours_listed_14d: 0, days_of_data: 49 });
   });
 });
 
@@ -159,9 +194,10 @@ describe("refreshState session time zone", () => {
   it("counts the oldest in-window UTC day regardless of the session time zone", async () => {
     const db = await fresh();
     await write(db, at("2026-12-07T20:00:00Z"), [[100, pt(777)]]);
+    await write(db, at("2026-12-21T12:00:00Z"), [[200, pt(1)]]); // the house's last observed hour
     await db.query("SET TIME ZONE 'Pacific/Kiritimati'"); // UTC+14: the old cut-off date landed on 12-08
     await refreshState(db, 1, at("2026-12-21T12:00:00Z"));
-    const { rows } = await db.query<Record<string, unknown>>("SELECT median14, hours_listed_14d FROM item_state");
+    const { rows } = await db.query<Record<string, unknown>>("SELECT median14, hours_listed_14d FROM item_state WHERE item_id = 100");
     expect(rows).toEqual([{ median14: 777, hours_listed_14d: 1 }]);
   });
 });

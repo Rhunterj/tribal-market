@@ -64,11 +64,17 @@ const TRACKED = `SELECT s.item_id AS id, i.name, i.quality, i.icon, s.latest_mar
                    FROM item_state s LEFT JOIN item i ON i.id = s.item_id
                   WHERE s.house_id = $1`;
 
+/**
+ * Observed range of the house up to `now`. hoursObserved14d counts the 14 days ending at the last observed hour,
+ * the window refreshState counts each item's listed hours in, so the listed share does not drift with request time.
+ */
 export async function getHouseInfo(db: Db, houseId: number, now: Date): Promise<HouseInfo> {
   const { rows } = await db.query<{ first_hour: Date | null; last_hour: Date | null; observed: number }>(
-    `SELECT min(hour) AS first_hour, max(hour) AS last_hour,
-            count(*) FILTER (WHERE hour > $2::timestamptz - interval '14 days' AND hour <= $2::timestamptz)::int AS observed
-       FROM hour_log WHERE house_id = $1`,
+    `WITH h AS (SELECT hour FROM hour_log WHERE house_id = $1 AND hour <= $2::timestamptz),
+          l AS (SELECT max(hour) AS last_hour FROM h)
+     SELECT (SELECT min(hour) FROM h) AS first_hour, l.last_hour,
+            (SELECT count(*) FROM h WHERE h.hour > l.last_hour - interval '14 days')::int AS observed
+       FROM l`,
     [houseId, now.toISOString()],
   );
   const r = rows[0];
@@ -96,21 +102,24 @@ export async function getItemStates(db: Db, houseId: number, ids: number[]): Pro
   return rows.map(toSummary);
 }
 
-/** Items whose "now" verdict is not "insufficient", with that verdict's percentage against the 14-day norm. */
-async function withVerdicts(db: Db, houseId: number, house: HouseInfo): Promise<{ item: ItemSummary; pct: number }[]> {
+/**
+ * Items with a good/bad/normal "now" verdict (currently listed, enough data), with the percentage against the 14-day norm.
+ * `now` null leaves the house's staleness to the consumer (see nowVerdict).
+ */
+async function withVerdicts(db: Db, houseId: number, house: HouseInfo, now: Date | null): Promise<{ item: ItemSummary; pct: number }[]> {
   const { rows } = await db.query<SummaryRow>(`${TRACKED} AND s.latest_market IS NOT NULL AND s.median14 IS NOT NULL`, [houseId]);
   const out: { item: ItemSummary; pct: number }[] = [];
   for (const row of rows) {
     const item = toSummary(row);
-    const { verdict, pct } = nowVerdict({ ...item, latestMarket: item.latestMarket, hoursObserved14d: house.hoursObserved14d });
-    if (verdict !== "insufficient" && pct !== null) out.push({ item, pct });
+    const { verdict, pct } = nowVerdict({ ...item, hoursObserved14d: house.hoursObserved14d, lastHour: house.lastHour, now });
+    if ((verdict === "good" || verdict === "bad" || verdict === "normal") && pct !== null) out.push({ item, pct });
   }
   return out;
 }
 
-/** Largest absolute percentage against the norm first; items with insufficient data are left out. */
+/** Largest absolute percentage against the norm first; items without a verdict (thin, not listed, stale house) are left out. */
 export async function getMovers(db: Db, houseId: number, limit: number, now: Date = new Date()): Promise<ItemSummary[]> {
-  const all = await withVerdicts(db, houseId, await getHouseInfo(db, houseId, now));
+  const all = await withVerdicts(db, houseId, await getHouseInfo(db, houseId, now), now);
   all.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct) || a.item.id - b.item.id);
   return all.slice(0, limit).map((x) => x.item);
 }
@@ -159,11 +168,15 @@ export async function getItemDetail(db: Db, houseId: number, id: number, now: Da
   };
 }
 
-/** One row per item with enough data for a verdict, plus the house info they were judged against; best/worst are 3-hour block indexes (null without a clear weekly pattern). */
+/**
+ * One row per currently listed item with enough data for a verdict, plus the house info they were judged against;
+ * best/worst are 3-hour block indexes (null without a clear weekly pattern). A stale house still yields rows: the
+ * file carries snapshotAt and the addon refuses verdicts on old data itself.
+ */
 export async function getAddonRows(db: Db, houseId: number, now: Date): Promise<{ rows: AddonRow[]; house: HouseInfo }> {
   const house = await getHouseInfo(db, houseId, now);
   const [verdicts, rhythms] = await Promise.all([
-    withVerdicts(db, houseId, house),
+    withVerdicts(db, houseId, house, null),
     db.query<{ item_id: number; ratio_sum: number[]; n: number[] }>("SELECT item_id, ratio_sum, n FROM rhythm WHERE house_id = $1", [houseId]),
   ]);
   const rhythmById = new Map(rhythms.rows.map((r) => [r.item_id, r]));
