@@ -183,20 +183,39 @@ describe("fetchItem", () => {
     expect((await api.fetchItem(7))?.quality).toBe(expected);
   });
 
-  it("returns null for 404 and for a body without a name", async () => {
-    const s = stub([status(404), ok({ id: 7, name: "" }, null), ok({ id: 7 }, null)]);
+  it("falls back to classic1x when forever has no record", async () => {
+    const s = stub([status(404), ok({ id: 7, name: "Destiny", quality: { type: "EPIC" } }, null)]);
     const api = await createApi(env, s.fetchImpl);
-    expect(await api.fetchItem(7)).toBeNull();
+    expect(await api.fetchItem(7)).toEqual({ id: 7, name: "Destiny", quality: 4, icon: null });
+    expect(s.apiCalls()[1]!.url).toBe("https://eu.api.blizzard.com/data/wow/item/7?namespace=static-classic1x-eu&locale=en_GB");
+  });
+
+  it("falls back to classic1x when forever answers without a name", async () => {
+    const s = stub([ok({ id: 7 }, null), ok({ id: 7, name: "Old", quality: { type: "RARE" } }, null)]);
+    const api = await createApi(env, s.fetchImpl);
+    expect((await api.fetchItem(7))?.name).toBe("Old");
+  });
+
+  it("never asks classic1x when forever has a name", async () => {
+    const s = stub([item("COMMON")]);
+    const api = await createApi(env, s.fetchImpl);
+    await api.fetchItem(7);
+    expect(s.apiCalls()).toHaveLength(1);
+  });
+
+  it("returns null when both namespaces miss", async () => {
+    const s = stub([status(404), status(404), ok({ id: 7, name: "" }, null), status(404)]);
+    const api = await createApi(env, s.fetchImpl);
     expect(await api.fetchItem(7)).toBeNull();
     expect(await api.fetchItem(7)).toBeNull();
   });
 
-  it("returns null after retries are exhausted", async () => {
+  it("throws after retries are exhausted", async () => {
     vi.useFakeTimers();
     const s = stub([status(500), status(500), status(500), status(500)]);
     const api = await createApi(env, s.fetchImpl);
-    const pending = api.fetchItem(7);
+    const assertion = expect(api.fetchItem(7)).rejects.toThrow(/500/);
     await vi.advanceTimersByTimeAsync(14000);
-    expect(await pending).toBeNull();
+    await assertion;
   });
 });

@@ -23,20 +23,25 @@ async function collectKind(db: Db, api: Api, houseId: number, kind: Kind): Promi
   return { result: "written", newSlots };
 }
 
-async function fetchNames(api: Api, ids: number[]): Promise<{ found: Item[]; missed: number[] }> {
+async function fetchNames(api: Api, ids: number[]): Promise<{ found: Item[]; missed: number[]; failed: number }> {
   const found: Item[] = [];
   const missed: number[] = [];
+  let failed = 0;
   let next = 0;
   const worker = async () => {
     while (next < ids.length) {
       const id = ids[next++]!;
-      const item = await api.fetchItem(id);
-      if (item) found.push(item);
-      else missed.push(id);
+      try {
+        const item = await api.fetchItem(id);
+        if (item) found.push(item);
+        else missed.push(id);
+      } catch {
+        failed++; // transient: not remembered, tried again next run
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(NAME_CONCURRENCY, ids.length) }, worker));
-  return { found, missed };
+  return { found, missed, failed };
 }
 
 /**
@@ -62,10 +67,11 @@ export async function collectOnce(
       stageError = err;
     }
     try {
-      const { found, missed } = await fetchNames(api, await unknownItemIds(db, NAMES_PER_RUN, opts.now));
+      const { found, missed, failed } = await fetchNames(api, await unknownItemIds(db, NAMES_PER_RUN, opts.now));
       await upsertItems(db, found);
       await recordNameMisses(db, missed, opts.now);
       namesFetched = found.length;
+      console.log(`names: ${found.length} named, ${missed.length} not found, ${failed} failed`);
     } catch (err) {
       console.error(`Name stage failed (ignored): ${err instanceof Error ? err.message : String(err)}`);
     }

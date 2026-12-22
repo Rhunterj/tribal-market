@@ -135,14 +135,15 @@ describe("collectOnce", () => {
     expect(((error as Error).cause as Error).message).toBe("prune down");
   });
 
-  it("does not fail the run when the name stage fails", async () => {
-    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("counts failed name lookups without recording misses or failing the run", async () => {
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
     const item: Api["fetchItem"] = async () => {
       throw new Error("names down");
     };
     const result = await collectOnce(db, fakeApi({ item }), { houseId: HOUSE, now: NOW });
     expect(result).toMatchObject({ items: "written", namesFetched: 0 });
-    expect(spy).toHaveBeenCalledWith(expect.stringContaining("names down"));
+    expect(spy).toHaveBeenCalledWith(expect.stringMatching(/0 named, 0 not found, \d+ failed/));
+    expect(await count(db, "item_name_miss")).toBe(0);
     spy.mockRestore();
   });
 });

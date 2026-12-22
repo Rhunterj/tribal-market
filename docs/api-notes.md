@@ -50,6 +50,8 @@ No item ID appears in both the item and the commodity snapshot of a house.
 
 `name` (string), `quality: { type: "POOR"|"COMMON"|"UNCOMMON"|"RARE"|"EPIC"|"LEGENDARY"|…, name }`, `media.id`. Some valid auction item IDs return no name (e.g. 11630 came back without one); treat as "not found" and retry later. Quality number mapping: POOR 0, COMMON 1, UNCOMMON 2, RARE 3, EPIC 4, LEGENDARY 5, anything else 1. The icon is not in this response (it needs a second `media` call); store `null` for now.
 
+Many classic-era item IDs (e.g. 647, 720, 753, 791, 2203, 11630) return 404 from `static-forever-eu` but are served by `static-classic1x-eu` (647 is "Destiny", EPIC). The collector tries forever first and falls back to classic1x on a 404 or a missing name.
+
 ## Sizes and timing
 
 One large house: about 19 MB (items) + 12 MB (commodities) of JSON per snapshot. The whole probe (30 house requests) took well under a minute. Snapshots observed about hourly.
