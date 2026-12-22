@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest";
+import { CONFIG } from "../src/config.js";
+import { applySchema, getAddonRows, getHouseInfo, getItemDetail, getItemStates, getMovers, refreshState, searchItems, upsertItems, writeHour, type Db } from "../src/db/index.js";
+import { pgliteDb } from "../src/testing.js";
+import type { ItemPoint } from "../src/types.js";
+
+const HOUSE = 1;
+const NOW = new Date("2026-12-21T12:00:00Z");
+const HOUR = 3600_000;
+const pt = (market: number, quantity = 10): ItemPoint => ({ market, low: market - 1, quantity, auctions: 1 });
+
+/** Writes every hour from `from` (inclusive) up to NOW's hour (inclusive); `price(id, hoursBeforeNow)` returns undefined for a gap. */
+async function seedHours(db: Db, from: Date, ids: number[], price: (id: number, ago: number) => number | undefined) {
+  const end = Math.floor(NOW.getTime() / HOUR) * HOUR;
+  for (let t = from.getTime(); t <= end; t += HOUR) {
+    const ago = (end - t) / HOUR;
+    const points = new Map<number, ItemPoint>();
+    for (const id of ids) {
+      const p = price(id, ago);
+      if (p !== undefined) points.set(id, pt(p));
+    }
+    await writeHour(db, { houseId: HOUSE, kind: "items", hour: new Date(t), lastModified: new Date(t), points });
+  }
+}
+
+const daysAgo = (n: number) => new Date(Math.floor(NOW.getTime() / (24 * HOUR)) * 24 * HOUR - n * 24 * HOUR);
+
+async function fixture(): Promise<Db> {
+  const db = await pgliteDb();
+  await applySchema(db);
+  await upsertItems(db, [
+    { id: 13468, name: "Black Lotus", quality: 4, icon: "lotus" },
+    { id: 13463, name: "Dreamfoil", quality: 1, icon: null },
+    { id: 2589, name: "Linen Cloth", quality: 1, icon: null },
+    { id: 7000, name: "Holy_Water 100%", quality: 1, icon: null },
+  ]);
+  // 100 (no item row): 6 days; 13468 spikes up in the last hours; 13463 dips; 2589 only 2 days; 7000 flat.
+  await seedHours(db, daysAgo(6), [100, 13468, 13463, 7000], (id, ago) => {
+    if (id === 13468) return ago < 6 ? 1500 : 1000; // +50%
+    if (id === 13463) return ago < 6 ? 800 : 1000; // -20%
+    if (id === 100) return ago < 6 ? 1100 : 1000; // +10%
+    return 500;
+  });
+  await seedHours(db, daysAgo(1), [2589], () => 300);
+  await refreshState(db, HOUSE, NOW);
+  return db;
+}
+
+describe("getHouseInfo", () => {
+  it("reports the observed range and the 14-day hour count", async () => {
+    const db = await fixture();
+    const info = await getHouseInfo(db, HOUSE, NOW);
+    expect(info.firstHour).toEqual(daysAgo(6));
+    expect(info.lastHour).toEqual(new Date("2026-12-21T12:00:00Z"));
+    expect(info.hoursObserved14d).toBe(6 * 24 + 13);
+    expect(info.weeksOfData).toBeCloseTo((6 * 24 + 12) / 168, 5);
+  });
+
+  it("is empty for an unknown house", async () => {
+    const db = await fixture();
+    expect(await getHouseInfo(db, 99, NOW)).toEqual({ firstHour: null, lastHour: null, hoursObserved14d: 0, weeksOfData: 0 });
+  });
+});
+
+describe("searchItems", () => {
+  it("matches case-insensitively, orders by name and respects the limit", async () => {
+    const db = await fixture();
+    expect((await searchItems(db, HOUSE, "LOTUS", 20)).map((i) => i.id)).toEqual([13468]);
+    expect((await searchItems(db, HOUSE, "L", 20)).map((i) => i.name)).toEqual(["Black Lotus", "Dreamfoil", "Holy_Water 100%", "Linen Cloth"]);
+    expect(await searchItems(db, HOUSE, "L", 2)).toHaveLength(2);
+  });
+
+  it("treats % and _ literally and ignores blank queries", async () => {
+    const db = await fixture();
+    expect((await searchItems(db, HOUSE, "y_w", 20)).map((i) => i.id)).toEqual([7000]);
+    expect(await searchItems(db, HOUSE, "%", 20)).toHaveLength(1);
+    expect(await searchItems(db, HOUSE, "a_b", 20)).toEqual([]);
+    expect(await searchItems(db, HOUSE, "   ", 20)).toEqual([]);
+  });
+
+  it("only returns items tracked for the house", async () => {
+    const db = await fixture();
+    expect(await searchItems(db, 99, "lotus", 20)).toEqual([]);
+  });
+});
+
+describe("getItemStates", () => {
+  it("returns name null for an item without an item row", async () => {
+    const db = await fixture();
+    const [row] = await getItemStates(db, HOUSE, [100]);
+    expect(row).toMatchObject({ id: 100, name: null, quality: null, icon: null, latestMarket: 1100, daysOfData: 7 });
+    expect(row!.latestAt).toEqual(new Date("2026-12-21T12:00:00Z"));
+  });
+
+  it("skips unknown ids and an empty list", async () => {
+    const db = await fixture();
+    expect(await getItemStates(db, HOUSE, [])).toEqual([]);
+    expect((await getItemStates(db, HOUSE, [13468, 424242])).map((i) => i.id)).toEqual([13468]);
+  });
+});
+
+describe("getItemDetail", () => {
+  it("returns one hourly entry per hour of the window, null where nothing was listed", async () => {
+    const db = await fixture();
+    const d = (await getItemDetail(db, HOUSE, 2589, NOW))!;
+    expect(d.summary.name).toBe("Linen Cloth");
+    expect(d.hourly).toHaveLength(CONFIG.hourlyRetentionDays * 24 + 1);
+    expect(d.hourly[0]!.t).toBe(Date.UTC(2026, 10, 21, 12));
+    expect(d.hourly.at(-1)!.t).toBe(Date.UTC(2026, 11, 21, 12));
+    expect(d.hourly[0]).toEqual({ t: Date.UTC(2026, 10, 21, 12), market: null, low: null, qty: null });
+    expect(d.hourly.at(-1)).toEqual({ t: Date.UTC(2026, 11, 21, 12), market: 300, low: 299, qty: 10 });
+    expect(d.hourly.filter((h) => h.market !== null)).toHaveLength(24 + 13);
+    expect(d.daily.map((r) => r.day)).toEqual(["2026-12-20", "2026-12-21"]);
+    expect(d.daily[0]).toEqual({ day: "2026-12-20", low: 300, typical: 300, high: 300, avgQty: 10 });
+    expect(d.rhythm).toBeNull();
+  });
+
+  it("returns an item that has a name but no state, with empty series", async () => {
+    const db = await fixture();
+    await upsertItems(db, [{ id: 555, name: "Fresh Item", quality: 2, icon: null }]);
+    const d = (await getItemDetail(db, HOUSE, 555, NOW))!;
+    expect(d.summary).toMatchObject({ id: 555, name: "Fresh Item", latestMarket: null, daysOfData: 0 });
+    expect(d.daily).toEqual([]);
+  });
+
+  it("is null for an unknown id", async () => {
+    const db = await fixture();
+    expect(await getItemDetail(db, HOUSE, 424242, NOW)).toBeNull();
+  });
+});
+
+describe("getAddonRows", () => {
+  it("omits items with too little data and uses latest market and 14-day median", async () => {
+    const db = await fixture();
+    const rows = await getAddonRows(db, HOUSE, NOW);
+    expect(rows.map((r) => r.id).sort((a, b) => a - b)).toEqual([100, 7000, 13463, 13468]);
+    const lotus = rows.find((r) => r.id === 13468)!;
+    expect(lotus).toMatchObject({ market: 1500, best: null, worst: null });
+    expect(lotus.median).toBe(1000);
+  });
+});
+
+describe("getMovers", () => {
+  it("orders by absolute percentage against the norm, sufficient data only", async () => {
+    const db = await fixture();
+    const movers = await getMovers(db, HOUSE, 10, NOW);
+    expect(movers.map((m) => m.id)).toEqual([13468, 13463, 100, 7000]);
+    expect((await getMovers(db, HOUSE, 2, NOW)).map((m) => m.id)).toEqual([13468, 13463]);
+  });
+});

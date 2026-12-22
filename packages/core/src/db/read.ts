@@ -1,0 +1,178 @@
+import { CONFIG } from "../config.js";
+import { nowVerdict, rhythmWindows } from "../verdict.js";
+import type { Db } from "./db.js";
+
+export type ItemSummary = {
+  id: number;
+  name: string | null;
+  quality: number | null;
+  icon: string | null;
+  latestMarket: number | null;
+  latestLow: number | null;
+  latestQty: number | null;
+  latestAt: Date | null;
+  median14: number | null;
+  daysOfData: number;
+  hoursListed14d: number;
+};
+export type HouseInfo = { firstHour: Date | null; lastHour: Date | null; hoursObserved14d: number; weeksOfData: number };
+export type HourlyPoint = { t: number; market: number | null; low: number | null; qty: number | null };
+export type DailyPoint = { day: string; low: number; typical: number; high: number; avgQty: number };
+export type ItemDetail = {
+  summary: ItemSummary;
+  hourly: HourlyPoint[];
+  daily: DailyPoint[];
+  rhythm: { ratioSum: number[]; n: number[] } | null;
+};
+export type AddonRow = { id: number; market: number; median: number; best: number | null; worst: number | null };
+
+const HOUR_MS = 3600_000;
+const DAY_MS = 24 * HOUR_MS;
+const WEEK_MS = 7 * DAY_MS;
+
+type SummaryRow = {
+  id: number;
+  name: string | null;
+  quality: number | null;
+  icon: string | null;
+  latest_market: number | null;
+  latest_low: number | null;
+  latest_qty: number | null;
+  latest_at: Date | null;
+  median14: number | null;
+  days_of_data: number | null;
+  hours_listed_14d: number | null;
+};
+
+const toSummary = (r: SummaryRow): ItemSummary => ({
+  id: r.id,
+  name: r.name,
+  quality: r.quality,
+  icon: r.icon,
+  latestMarket: r.latest_market,
+  latestLow: r.latest_low,
+  latestQty: r.latest_qty,
+  latestAt: r.latest_at,
+  median14: r.median14,
+  daysOfData: r.days_of_data ?? 0,
+  hoursListed14d: r.hours_listed_14d ?? 0,
+});
+
+/** Tracked items (those with an item_state row) of one house, names joined when known. */
+const TRACKED = `SELECT s.item_id AS id, i.name, i.quality, i.icon, s.latest_market, s.latest_low, s.latest_qty, s.latest_at,
+                        s.median14, s.days_of_data, s.hours_listed_14d
+                   FROM item_state s LEFT JOIN item i ON i.id = s.item_id
+                  WHERE s.house_id = $1`;
+
+export async function getHouseInfo(db: Db, houseId: number, now: Date): Promise<HouseInfo> {
+  const { rows } = await db.query<{ first_hour: Date | null; last_hour: Date | null; observed: number }>(
+    `SELECT min(hour) AS first_hour, max(hour) AS last_hour,
+            count(*) FILTER (WHERE hour > $2::timestamptz - interval '14 days' AND hour <= $2::timestamptz)::int AS observed
+       FROM hour_log WHERE house_id = $1`,
+    [houseId, now.toISOString()],
+  );
+  const r = rows[0];
+  const firstHour = r?.first_hour ?? null;
+  const lastHour = r?.last_hour ?? null;
+  const weeksOfData = firstHour && lastHour ? (lastHour.getTime() - firstHour.getTime()) / WEEK_MS : 0;
+  return { firstHour, lastHour, hoursObserved14d: r?.observed ?? 0, weeksOfData };
+}
+
+const escapeLike = (q: string) => q.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+export async function searchItems(db: Db, houseId: number, q: string, limit: number): Promise<ItemSummary[]> {
+  const term = q.trim();
+  if (term === "") return [];
+  const { rows } = await db.query<SummaryRow>(
+    `${TRACKED} AND i.name ILIKE $2 ESCAPE '\\' ORDER BY i.name, s.item_id LIMIT $3`,
+    [houseId, `%${escapeLike(term)}%`, limit],
+  );
+  return rows.map(toSummary);
+}
+
+export async function getItemStates(db: Db, houseId: number, ids: number[]): Promise<ItemSummary[]> {
+  if (ids.length === 0) return [];
+  const { rows } = await db.query<SummaryRow>(`${TRACKED} AND s.item_id = ANY($2::int[]) ORDER BY s.item_id`, [houseId, ids]);
+  return rows.map(toSummary);
+}
+
+/** Items whose "now" verdict is not "insufficient", with that verdict's percentage against the 14-day norm. */
+async function withVerdicts(db: Db, houseId: number, now: Date): Promise<{ item: ItemSummary; pct: number }[]> {
+  const [house, { rows }] = await Promise.all([
+    getHouseInfo(db, houseId, now),
+    db.query<SummaryRow>(`${TRACKED} AND s.latest_market IS NOT NULL AND s.median14 IS NOT NULL`, [houseId]),
+  ]);
+  const out: { item: ItemSummary; pct: number }[] = [];
+  for (const row of rows) {
+    const item = toSummary(row);
+    const { verdict, pct } = nowVerdict({ ...item, latestMarket: item.latestMarket, hoursObserved14d: house.hoursObserved14d });
+    if (verdict !== "insufficient" && pct !== null) out.push({ item, pct });
+  }
+  return out;
+}
+
+/** Largest absolute percentage against the norm first; items with insufficient data are left out. */
+export async function getMovers(db: Db, houseId: number, limit: number, now: Date = new Date()): Promise<ItemSummary[]> {
+  const all = await withVerdicts(db, houseId, now);
+  all.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct) || a.item.id - b.item.id);
+  return all.slice(0, limit).map((x) => x.item);
+}
+
+export async function getItemDetail(db: Db, houseId: number, id: number, now: Date): Promise<ItemDetail | null> {
+  const found = await db.query<SummaryRow>(
+    `SELECT $2::int AS id, i.name, i.quality, i.icon, s.latest_market, s.latest_low, s.latest_qty, s.latest_at,
+            s.median14, s.days_of_data, s.hours_listed_14d, (s.item_id IS NOT NULL OR i.id IS NOT NULL) AS known
+       FROM (SELECT 1) one
+       LEFT JOIN item i ON i.id = $2::int
+       LEFT JOIN item_state s ON s.item_id = $2::int AND s.house_id = $1`,
+    [houseId, id],
+  );
+  const row = found.rows[0] as (SummaryRow & { known: boolean }) | undefined;
+  if (!row?.known) return null;
+
+  const endHour = Math.floor(now.getTime() / HOUR_MS) * HOUR_MS;
+  const startHour = Math.floor((now.getTime() - CONFIG.hourlyRetentionDays * DAY_MS) / HOUR_MS) * HOUR_MS;
+  const [hourlyRows, dailyRows, rhythmRows] = await Promise.all([
+    db.query<{ day: string; market: (number | null)[]; low: (number | null)[]; qty: (number | null)[] }>(
+      `SELECT day::text AS day, market, low, qty FROM price_hourly
+        WHERE item_id = $1 AND house_id = $2 AND day >= $3::date AND day <= $4::date`,
+      [id, houseId, new Date(startHour).toISOString().slice(0, 10), new Date(endHour).toISOString().slice(0, 10)],
+    ),
+    db.query<{ day: string; low: number; typical: number; high: number; avg_qty: number | null }>(
+      "SELECT day::text AS day, low, typical, high, avg_qty FROM price_daily WHERE item_id = $1 AND house_id = $2 ORDER BY day",
+      [id, houseId],
+    ),
+    db.query<{ ratio_sum: number[]; n: number[] }>("SELECT ratio_sum, n FROM rhythm WHERE item_id = $1 AND house_id = $2", [id, houseId]),
+  ]);
+
+  const byDay = new Map(hourlyRows.rows.map((r) => [r.day, r]));
+  const hourly: HourlyPoint[] = [];
+  for (let t = startHour; t <= endHour; t += HOUR_MS) {
+    const d = new Date(t);
+    const r = byDay.get(d.toISOString().slice(0, 10));
+    const h = d.getUTCHours();
+    hourly.push({ t, market: r?.market[h] ?? null, low: r?.low[h] ?? null, qty: r?.qty[h] ?? null });
+  }
+  const rhythm = rhythmRows.rows[0];
+  return {
+    summary: toSummary(row),
+    hourly,
+    daily: dailyRows.rows.map((r) => ({ day: r.day, low: r.low, typical: r.typical, high: r.high, avgQty: r.avg_qty ?? 0 })),
+    rhythm: rhythm ? { ratioSum: rhythm.ratio_sum, n: rhythm.n } : null,
+  };
+}
+
+/** One row per item with enough data for a verdict; best/worst are 3-hour block indexes (null without a clear weekly pattern). */
+export async function getAddonRows(db: Db, houseId: number, now: Date): Promise<AddonRow[]> {
+  const [verdicts, house, rhythms] = await Promise.all([
+    withVerdicts(db, houseId, now),
+    getHouseInfo(db, houseId, now),
+    db.query<{ item_id: number; ratio_sum: number[]; n: number[] }>("SELECT item_id, ratio_sum, n FROM rhythm WHERE house_id = $1", [houseId]),
+  ]);
+  const rhythmById = new Map(rhythms.rows.map((r) => [r.item_id, r]));
+  return verdicts.map(({ item }) => {
+    const r = rhythmById.get(item.id);
+    const windows = r ? rhythmWindows({ ratioSum: r.ratio_sum, n: r.n, weeksOfData: house.weeksOfData }) : null;
+    return { id: item.id, market: item.latestMarket!, median: item.median14!, best: windows?.best ?? null, worst: windows?.worst ?? null };
+  });
+}
