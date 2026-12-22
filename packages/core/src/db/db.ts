@@ -6,9 +6,15 @@ export interface Db {
   tx<T>(fn: (db: Db) => Promise<T>): Promise<T>;
 }
 
-/** Node-postgres adapter (Neon etc.; SSL comes from the connection string). Not covered by tests: needs a server. */
-export function pgDb(connectionString: string): Db & { end(): Promise<void> } {
-  const pool = new pg.Pool({ connectionString, max: 3 });
+/**
+ * Node-postgres adapter (Neon etc.; SSL comes from the connection string). Queries are not covered by tests: needs a server.
+ * Serverless-safe: an idle client closed by the server (Neon autosuspend, a frozen function) emits "error" on the pool,
+ * which is logged rather than left to crash the process; the pool hands out a fresh client next time. Connecting gives
+ * up after 10 s (a cold start must not hang to the function limit) and idle clients are dropped after 10 s.
+ */
+export function pgDb(connectionString: string): Db & { end(): Promise<void>; pool: pg.Pool } {
+  const pool = new pg.Pool({ connectionString, max: 3, connectionTimeoutMillis: 10_000, idleTimeoutMillis: 10_000 });
+  pool.on("error", (err) => console.error(`Postgres idle client error (client dropped): ${err.message}`));
   const wrap = (q: { query: pg.Pool["query"] }, inTx: boolean): Db => ({
     query: async (sql, params) => ({ rows: (await q.query(sql, params as any[])).rows }),
     tx: async (fn) => {
@@ -27,7 +33,7 @@ export function pgDb(connectionString: string): Db & { end(): Promise<void> } {
       }
     },
   });
-  return { ...wrap(pool, false), end: () => pool.end() };
+  return { ...wrap(pool, false), end: () => pool.end(), pool };
 }
 
 export async function applySchema(db: Db): Promise<void> {

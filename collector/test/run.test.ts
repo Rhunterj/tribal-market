@@ -85,10 +85,18 @@ describe("collectOnce", () => {
     expect(await count(db, "snapshot_mark")).toBe(0);
   });
 
-  it("writes an empty house as written with no new slots", async () => {
+  it("treats an empty snapshot as a failed fetch: nothing written, the run rejects", async () => {
     const bodies = { items: fixture("house-empty.json"), commodities: fixture("house-empty-commodities.json") };
-    const result = await collectOnce(db, fakeApi({ bodies }), { houseId: HOUSE, now: NOW });
-    expect(result).toMatchObject({ items: "written", commodities: "written", newSlots: 0, namesFetched: 0 });
+    await expect(collectOnce(db, fakeApi({ bodies }), { houseId: HOUSE, now: NOW })).rejects.toThrow(/items snapshot has no listings/);
+    expect(await count(db, "snapshot_mark")).toBe(0);
+    expect(await count(db, "hour_log")).toBe(0);
+  });
+
+  it("writes the other kind when one kind's snapshot is empty, then rejects", async () => {
+    const bodies = { items: fixture("house-items.json"), commodities: fixture("house-empty-commodities.json") };
+    await expect(collectOnce(db, fakeApi({ bodies }), { houseId: HOUSE, now: NOW })).rejects.toThrow(/commodities snapshot has no listings/);
+    const marks = await db.query<{ kind: string }>("SELECT kind FROM snapshot_mark");
+    expect(marks.rows.map((r) => r.kind)).toEqual(["items"]);
   });
 
   it("still resolves when item names cannot be fetched", async () => {

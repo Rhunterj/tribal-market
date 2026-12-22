@@ -1,6 +1,7 @@
 import { applySchema, pgDb, tableSizes } from "@wowah/core/db";
 import { createApi } from "./blizzard.js";
 import { collectOnce } from "./collect.js";
+import { describeError } from "./errors.js";
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -41,7 +42,7 @@ try {
   const sizes = await tableSizes(db);
   console.log(sizes.map((s) => `${s.table} ${(s.bytes / 1e6).toFixed(1)} MB`).join(", "));
 } catch (err) {
-  console.error(`Collection failed after ${seconds()}s: ${err instanceof Error ? err.message : String(err)}`);
+  console.error(`Collection failed after ${seconds()}s: ${describeError(err)}`);
   process.exitCode = 1;
 } finally {
   await db.end();

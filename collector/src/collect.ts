@@ -1,6 +1,7 @@
 import { parseSnapshot, reduceListings } from "@wowah/core";
 import { getSnapshotMark, prune, recordNameMisses, refreshState, unknownItemIds, upsertItems, writeHour, type Db, type Kind } from "@wowah/core/db";
 import type { Api, Item } from "./blizzard.js";
+import { describeError } from "./errors.js";
 
 const KINDS: Kind[] = ["items", "commodities"];
 const NAMES_PER_RUN = 500;
@@ -12,7 +13,10 @@ async function collectKind(db: Db, api: Api, houseId: number, kind: Kind): Promi
   const mark = await getSnapshotMark(db, houseId, kind);
   const snapshot = await api.fetchSnapshot(houseId, kind, mark);
   if (snapshot.status === "unchanged" || (mark && snapshot.lastModified <= mark)) return { result: "unchanged", newSlots: 0 };
-  const points = reduceListings(parseSnapshot(snapshot.body));
+  const listings = parseSnapshot(snapshot.body);
+  // An empty house is not a real market state for this auction house: treat it as a failed fetch, store nothing.
+  if (listings.length === 0) throw new Error(`Blizzard ${kind} snapshot has no listings (Last-Modified ${snapshot.lastModified.toISOString()}); not stored`);
+  const points = reduceListings(listings);
   const { newSlots } = await writeHour(db, {
     houseId,
     kind,
@@ -73,7 +77,7 @@ export async function collectOnce(
       namesFetched = found.length;
       console.log(`names: ${found.length} named, ${missed.length} not found, ${failed} failed`);
     } catch (err) {
-      console.error(`Name stage failed (ignored): ${err instanceof Error ? err.message : String(err)}`);
+      console.error(`Name stage failed (ignored): ${describeError(err)}`);
     }
   }
 
