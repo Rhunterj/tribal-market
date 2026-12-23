@@ -26,6 +26,7 @@
 .expander { width: 1.6rem; height: 1.6rem; padding: 0; line-height: 1; flex: none; }
 .known { padding: 0.1rem 0.45rem; font-size: 0.75rem; color: var(--muted); white-space: nowrap; margin-left: auto; }
 .reason { color: var(--muted); }
+.thin { display: block; color: var(--muted); font-size: 0.75rem; }
 .loss { color: var(--loss); }
 .detail { background: var(--bg); }
 .ingredients { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; }

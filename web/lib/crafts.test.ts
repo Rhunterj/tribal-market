@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Craft } from "@tribal-market/core";
-import { groupByProfession, parseProfessionIds, profitText, reasonText, timingText, visibleCrafts } from "./crafts";
+import { groupByProfession, parseProfessionIds, profitText, reasonText, thinText, timingText, visibleCrafts } from "./crafts";
 
 describe("timingText", () => {
   it("labels a block as day and hours", () => {
@@ -43,6 +43,8 @@ const craft = (recipeId: number, professionId: number, productId: number, profit
   ingredients: [],
   cost: null,
   saleValue: null,
+  listedQty: null,
+  thin: false,
   profit,
   marginPct: null,
   reason: null,
@@ -85,4 +87,15 @@ describe("profitText", () => {
     expect(profitText(craft(1, 1, 1, -1200))).toBe("-12s");
   });
   it("is empty without a profit", () => expect(profitText(craft(1, 1, 1, null))).toBe(""));
+});
+
+describe("thinText", () => {
+  it("names the listed units of a thin product", () => {
+    expect(thinText({ thin: true, listedQty: 1 })).toBe("only 1 listed");
+    expect(thinText({ thin: true, listedQty: 2 })).toBe("only 2 listed");
+  });
+  it("is empty for a well-listed or unlisted product", () => {
+    expect(thinText({ thin: false, listedQty: 40 })).toBe("");
+    expect(thinText({ thin: false, listedQty: null })).toBe("");
+  });
 });

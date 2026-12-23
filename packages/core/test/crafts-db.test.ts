@@ -58,6 +58,7 @@ describe("getCrafts", () => {
     expect(good!.profit).not.toBeNull();
     expect(good!.cost).toBe(good!.ingredients[0]!.unitPrice! + 20);
     expect(good!.productName).toBe("Elixir");
+    expect([good!.listedQty, good!.thin]).toEqual([10, false]);
     expect(bad!.profit).toBeNull();
     expect(bad!.reason).toEqual({ kind: "no-price", itemId: 9999, name: "Mystery" });
   });

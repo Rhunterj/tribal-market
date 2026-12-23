@@ -39,5 +39,8 @@ export function groupByProfession<P extends { id: number }>(crafts: Craft[], pro
 /** All crafts, or with onlyKnown just those whose crafted item is in `known`. */
 export const visibleCrafts = (crafts: Craft[], known: Set<number>, onlyKnown: boolean): Craft[] => (onlyKnown ? crafts.filter((c) => known.has(c.productId)) : crafts);
 
+/** "only 1 listed" when the sale value rests on one or two units; empty otherwise. */
+export const thinText = (c: Pick<Craft, "thin" | "listedQty">): string => (c.thin && c.listedQty !== null ? `only ${c.listedQty} listed` : "");
+
 /** "5g 30s", "-12s"; empty when there is no profit. */
 export const profitText = (c: Craft): string => (c.profit === null ? "" : formatMoney(c.profit));

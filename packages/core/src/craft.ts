@@ -3,7 +3,7 @@ import { isCurrentlyListed } from "./verdict.js";
 import { VENDOR_ITEM_IDS } from "./vendor.js";
 
 export type PriceSource = "auction" | "vendor";
-export type CraftItemState = { id: number; name: string | null; quality: number | null; latestMarket: number | null; latestLow: number | null; latestAt: Date | null; vendorPrice: number | null };
+export type CraftItemState = { id: number; name: string | null; quality: number | null; latestMarket: number | null; latestLow: number | null; latestQty: number | null; latestAt: Date | null; vendorPrice: number | null };
 export type Timing = { block: number } | { missing: "history" | "pattern" | "vendor" };
 export type CraftIngredient = { itemId: number; name: string | null; quality: number | null; quantity: number; unitPrice: number | null; source: PriceSource | null; buy: Timing };
 export type CraftReason = { kind: "stale" } | { kind: "product-unlisted" } | { kind: "no-price"; itemId: number; name: string | null };
@@ -18,6 +18,10 @@ export type Craft = {
   ingredients: CraftIngredient[];
   cost: number | null;
   saleValue: number | null;
+  /** Units of the product on the auction house now; null when it is not listed or the house is stale. */
+  listedQty: number | null;
+  /** Fewer than CONFIG.thinListedUnits units listed: the sale value rests on one or two listings and may be an asking price nobody pays. */
+  thin: boolean;
   profit: number | null;
   marginPct: number | null;
   reason: CraftReason | null;
@@ -45,7 +49,7 @@ export function priceCraft(input: {
   stale: boolean;
 }): Craft {
   const { recipe, items, timings, listedAnchor, stale } = input;
-  const itemOf = (id: number): CraftItemState => items.get(id) ?? { id, name: null, quality: null, latestMarket: null, latestLow: null, latestAt: null, vendorPrice: null };
+  const itemOf = (id: number): CraftItemState => items.get(id) ?? { id, name: null, quality: null, latestMarket: null, latestLow: null, latestQty: null, latestAt: null, vendorPrice: null };
 
   // The price source is decided as if the house were fresh: it picks the timing, then a stale house nulls the prices.
   const decided = recipe.reagents.map((r) => {
@@ -81,6 +85,8 @@ export function priceCraft(input: {
   const unpriced = ingredients.find((i) => i.unitPrice === null);
   const cost = stale || unpriced ? null : ingredients.reduce((sum, i) => sum + i.quantity * i.unitPrice!, 0);
   const saleValue = stale || !productListed ? null : Math.floor((product.latestLow! * recipe.craftedQuantity * (100 - CONFIG.ahCutPercent)) / 100);
+  const listedQty = stale || !productListed ? null : product.latestQty;
+  const thin = listedQty !== null && listedQty < CONFIG.thinListedUnits;
   const profit = cost !== null && saleValue !== null ? saleValue - cost : null;
   const marginPct = profit !== null && cost !== null && cost > 0 ? Math.round((profit / cost) * 100) : null;
 
@@ -103,6 +109,8 @@ export function priceCraft(input: {
     ingredients,
     cost,
     saleValue,
+    listedQty,
+    thin,
     profit,
     marginPct,
     reason,

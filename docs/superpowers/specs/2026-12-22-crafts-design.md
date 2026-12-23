@@ -103,6 +103,11 @@ For one craft:
 - **Sale value** = floor(product lowest buyout (`latest_low`) × crafted quantity × 0.95). The lowest buyout is used
   because a new listing has to match or undercut it to sell; it keeps the profit on the cautious side. The 5% is the
   auction house cut and is a named constant. Unknown if the product is not currently listed.
+- **Thin market** (added 2026-12-23): when fewer than 3 units of the product are currently listed
+  (`latest_qty`, a named constant), the craft is flagged and the sale value cell says "only N listed". The numbers
+  and the sort order do not change: a lone listing can be an asking price nobody pays (Dark Iron Pulverizer showed
+  1,207g against a 77g cost), but it can also be a real price for rare gear, and without sales data the two cannot
+  be told apart.
 - Products that only exist as variants (random-suffix gear) are never "listed" for the tracker, which ignores
   variant listings; such recipes show "Product not listed". Accepted for this round.
 - **Profit** = sale value − cost; **margin** = profit ÷ cost. Both unknown if either side is.
