@@ -31,3 +31,23 @@ jobs:
           REGION: ${{ vars.REGION }}
           RULESET_ID: ${{ vars.RULESET_ID }}
           HOUSE_ID: ${{ vars.HOUSE_ID }}
+      # The site caches its pages between collections. Tell it the data changed, then load the two list pages once
+      # so the next visitor gets them from the cache. Never fails the collection.
+      - name: Refresh the site's cached pages
+        if: ${{ vars.SITE_URL != '' }}
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+        run: |
+          if [ -z "$REVALIDATE_SECRET" ]; then
+            echo "::warning::REVALIDATE_SECRET is not set; cached pages were not refreshed"
+            exit 0
+          fi
+          if ! curl -fsS --max-time 30 -o /dev/null -X POST -H "Authorization: Bearer $REVALIDATE_SECRET" "$SITE_URL/api/revalidate"; then
+            echo "::warning::Could not refresh the site's cached pages"
+            exit 0
+          fi
+          sleep 2
+          for path in / /crafts; do
+            curl -fsS --max-time 60 -o /dev/null "$SITE_URL$path" || echo "::warning::Could not warm $path"
+          done

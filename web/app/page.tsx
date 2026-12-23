@@ -1,20 +1,22 @@
 import { isHouseStale } from "@tribal-market/core";
 import { getHouseInfo, getMovers } from "@tribal-market/core/db";
+import { DataAge, StaleBanner } from "@/components/HouseClock";
 import ItemTable from "@/components/ItemTable";
 import Search from "@/components/Search";
 import SiteNav from "@/components/SiteNav";
 import Watchlist from "@/components/Watchlist";
 import { db, faction, houseId } from "@/lib/db";
 import { toRow } from "@/lib/rows";
-import { ageText, collectingNote, historyText, staleBanner } from "@/lib/text";
+import { collectingNote, historyText } from "@/lib/text";
 
-export const dynamic = "force-dynamic";
+// Cached between collections: the collect workflow calls /api/revalidate after each write. The hourly limit is the
+// fallback when that call is missing or fails. Anything that depends on the viewer's clock lives in HouseClock.
+export const revalidate = 3600;
 
 export default async function Home() {
   const now = new Date();
   const house = await getHouseInfo(db(), houseId(), now);
   const movers = (await getMovers(db(), houseId(), 20, now)).map((item) => toRow(item, house, now));
-  const banner = staleBanner(house.dataHour, now);
 
   return (
     <main className="page">
@@ -28,11 +30,7 @@ export default async function Home() {
         </div>
         <span className="muted">{faction()} auction house</span>
       </header>
-      {banner && (
-        <p className="banner" role="alert">
-          {banner}
-        </p>
-      )}
+      <StaleBanner dataHour={house.dataHour?.toISOString() ?? null} renderedAt={now.toISOString()} />
       <div className="stack">
         <Search />
         <section>
@@ -49,9 +47,13 @@ export default async function Home() {
         </section>
       </div>
       <p className="footer">
-        {house.dataHour
-          ? `Latest data: ${ageText(house.dataHour, now)}. ${historyText(house.weeksOfData)}. `
-          : "No data yet. "}
+        {house.dataHour ? (
+          <>
+            Latest data: <DataAge dataHour={house.dataHour.toISOString()} renderedAt={now.toISOString()} />. {historyText(house.weeksOfData)}.{" "}
+          </>
+        ) : (
+          "No data yet. "
+        )}
         Prices are listings, not completed sales. Times are EU server time.
       </p>
     </main>

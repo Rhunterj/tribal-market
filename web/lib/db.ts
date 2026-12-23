@@ -2,7 +2,7 @@ import { pgDb } from "@tribal-market/core/db";
 
 let shared: ReturnType<typeof pgDb> | undefined;
 
-/** One pool per server instance, created on first use (never at import time, so builds need no env). */
+/** One pool per server instance, created on first use. The build prerenders / and /crafts, so it needs DATABASE_URL and HOUSE_ID. */
 export function db() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set");
