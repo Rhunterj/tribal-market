@@ -15,14 +15,8 @@ import { toRow } from "@/lib/rows";
 import { heatmapStatus } from "@/lib/heat";
 import { collectingNote, coverageText, dayLabel, hourLabel, itemName, qualityColor, rhythmSentence, verdictLine } from "@/lib/text";
 
-// Cached between collections: the collect workflow calls /api/revalidate after each write. The hourly limit is the
-// fallback when that call is missing or fails. Anything that depends on the viewer's clock lives in HouseClock.
-export const revalidate = 3600;
+export const dynamic = "force-dynamic";
 
-/** No item page is built ahead of time; each is rendered on its first request and then cached like the others. */
-export async function generateStaticParams(): Promise<{ id: string }[]> {
-  return [];
-}
 
 export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
   const id = parseItemId((await params).id);

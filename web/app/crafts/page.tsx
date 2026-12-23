@@ -6,9 +6,7 @@ import SiteNav from "@/components/SiteNav";
 import { db, faction, houseId } from "@/lib/db";
 import { isMissingTable } from "@/lib/pg-errors";
 
-// Cached between collections: the collect workflow calls /api/revalidate after each write. The hourly limit is the
-// fallback when that call is missing or fails. Anything that depends on the viewer's clock lives in HouseClock.
-export const revalidate = 3600;
+export const dynamic = "force-dynamic";
 
 export default async function CraftsPage() {
   const now = new Date();
