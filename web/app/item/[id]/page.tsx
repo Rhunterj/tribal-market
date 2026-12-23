@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { CONFIG, rhythmWindows } from "@tribal-market/core";
 import { getHouseInfo, getItemDetail } from "@tribal-market/core/db";
+import { StaleBanner } from "@/components/HouseClock";
 import PriceChart, { type ChartPoint } from "@/components/PriceChart";
 import RhythmHeatmap from "@/components/RhythmHeatmap";
 import SiteNav from "@/components/SiteNav";
@@ -12,9 +13,16 @@ import { db, faction, houseId } from "@/lib/db";
 import { parseItemId } from "@/lib/ids";
 import { toRow } from "@/lib/rows";
 import { heatmapStatus } from "@/lib/heat";
-import { collectingNote, coverageText, dayLabel, hourLabel, itemName, qualityColor, rhythmSentence, staleBanner, verdictLine } from "@/lib/text";
+import { collectingNote, coverageText, dayLabel, hourLabel, itemName, qualityColor, rhythmSentence, verdictLine } from "@/lib/text";
 
-export const dynamic = "force-dynamic";
+// Cached between collections: the collect workflow calls /api/revalidate after each write. The hourly limit is the
+// fallback when that call is missing or fails. Anything that depends on the viewer's clock lives in HouseClock.
+export const revalidate = 3600;
+
+/** No item page is built ahead of time; each is rendered on its first request and then cached like the others. */
+export async function generateStaticParams(): Promise<{ id: string }[]> {
+  return [];
+}
 
 export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
   const id = parseItemId((await params).id);
@@ -26,7 +34,6 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
 
   const { summary, rhythm } = detail;
   const row = toRow(summary, house, now);
-  const banner = staleBanner(house.dataHour, now);
   const windows = rhythm ? rhythmWindows({ ...rhythm, weeksOfData: house.weeksOfData }) : null;
 
   // Hours before the first recorded listing are not "gaps", just time before collection began.
@@ -59,11 +66,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
         </div>
         <span className="muted">{faction()} auction house</span>
       </header>
-      {banner && (
-        <p className="banner" role="alert">
-          {banner}
-        </p>
-      )}
+      <StaleBanner dataHour={house.dataHour?.toISOString() ?? null} renderedAt={now.toISOString()} />
 
       <div className="itemHead">
         <h1 style={{ color: qualityColor(summary.quality) }}>{itemName(summary)}</h1>
