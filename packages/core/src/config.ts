@@ -12,4 +12,5 @@ export const CONFIG = {
   staleHours: 24,
   recipeSyncDays: 7,
   ahCutPercent: 5,
+  thinListedUnits: 3,
 } as const;

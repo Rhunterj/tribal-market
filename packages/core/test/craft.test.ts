@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ingredientPrice, priceCraft, type CraftItemState, type Timing } from "../src/craft.js";
 
 const NOW = new Date("2026-12-22T10:00:00Z");
-const base = { quality: 1, latestMarket: null, latestLow: null, latestAt: null, vendorPrice: null };
-const product: CraftItemState = { ...base, id: 2454, name: "Elixir", latestLow: 1000, latestMarket: 1100, latestAt: NOW };
+const base = { quality: 1, latestMarket: null, latestLow: null, latestQty: null, latestAt: null, vendorPrice: null };
+const product: CraftItemState = { ...base, id: 2454, name: "Elixir", latestLow: 1000, latestMarket: 1100, latestQty: 40, latestAt: NOW };
 const earthroot: CraftItemState = { ...base, id: 2449, name: "Earthroot", latestMarket: 300, latestLow: 290, latestAt: NOW };
 const silverleaf: CraftItemState = { ...base, id: 765, name: "Silverleaf", latestMarket: 100, latestLow: 95, latestAt: NOW };
 const vial: CraftItemState = { ...base, id: 3371, name: "Empty Vial", vendorPrice: 20 };
@@ -85,6 +85,25 @@ describe("priceCraft", () => {
       const c = priceCraft(input({ items: [{ ...product, latestLow }, earthroot, silverleaf, vial] }));
       expect([c.saleValue, c.profit, c.marginPct, c.reason]).toEqual([null, null, null, { kind: "product-unlisted" }]);
     }
+  });
+
+  it("flags a product with fewer than three units listed as thin, without changing its numbers", () => {
+    const well = priceCraft(input());
+    expect([well.listedQty, well.thin]).toEqual([40, false]);
+    for (const [latestQty, thin] of [[1, true], [2, true], [3, false]] as const) {
+      const c = priceCraft(input({ items: [{ ...product, latestQty }, earthroot, silverleaf, vial] }));
+      expect([c.listedQty, c.thin]).toEqual([latestQty, thin]);
+      expect([c.saleValue, c.profit]).toEqual([950, 530]);
+    }
+    const unknown = priceCraft(input({ items: [{ ...product, latestQty: null }, earthroot, silverleaf, vial] }));
+    expect([unknown.listedQty, unknown.thin]).toEqual([null, false]);
+  });
+
+  it("has no listed quantity for a product that is not listed, or in a stale house", () => {
+    const unlisted = priceCraft(input({ items: [{ ...product, latestQty: 1, latestAt: new Date(NOW.getTime() - 2 * 3600_000) }, earthroot, silverleaf, vial] }));
+    expect([unlisted.listedQty, unlisted.thin]).toEqual([null, false]);
+    const stale = priceCraft(input({ items: [{ ...product, latestQty: 1 }, earthroot, silverleaf, vial], stale: true }));
+    expect([stale.listedQty, stale.thin]).toEqual([null, false]);
   });
 
   it("shows nothing when the house is stale", () => {
