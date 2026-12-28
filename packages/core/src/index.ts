@@ -10,3 +10,4 @@ export * from "./vendor.js";
 export * from "./craft.js";
 export * from "./sales.js";
 export * from "./sale-signal.js";
+export * from "./mover.js";

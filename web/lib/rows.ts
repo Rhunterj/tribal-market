@@ -1,5 +1,6 @@
 import { nowVerdict, type NowVerdict } from "@tribal-market/core";
 import type { HouseInfo, ItemSummary } from "@tribal-market/core/db";
+import type { MoverText } from "./mover";
 
 /** JSON-safe item row with its "now" verdict, as the home page and /api/items hand it to the browser. */
 export type ItemRow = {
@@ -12,6 +13,8 @@ export type ItemRow = {
   latestAt: string | null;
   verdict: NowVerdict;
   pct: number | null;
+  /** Only on the movers list: how long the move has held and what sold since. */
+  note?: MoverText;
 };
 
 /** The item's verdict judged against the hour the house's state was refreshed to and the listed-hours window (staleness: the age of that hour), at request time `now`. */

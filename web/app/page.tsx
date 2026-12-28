@@ -1,9 +1,10 @@
-import { getHouseInfo, getMovers } from "@tribal-market/core/db";
+import { getHouseInfo, getMoverNotes, getMovers } from "@tribal-market/core/db";
 import ItemTable from "@/components/ItemTable";
 import Search from "@/components/Search";
 import SiteNav from "@/components/SiteNav";
 import Watchlist from "@/components/Watchlist";
 import { db, faction, houseId } from "@/lib/db";
+import { moverText } from "@/lib/mover";
 import { toRow } from "@/lib/rows";
 import { ageText, historyText, noMoversText, staleBanner } from "@/lib/text";
 
@@ -12,7 +13,16 @@ export const dynamic = "force-dynamic";
 export default async function Home() {
   const now = new Date();
   const house = await getHouseInfo(db(), houseId(), now);
-  const movers = (await getMovers(db(), houseId(), 20, now)).map((item) => toRow(item, house, now));
+  const items = await getMovers(db(), houseId(), 20, now);
+  // The notes are an extra: without them the list still shows.
+  const notes = await getMoverNotes(db(), houseId(), items).catch((err) => {
+    console.error("mover notes failed (ignored):", err);
+    return new Map<number, never>();
+  });
+  const movers = items.map((item) => {
+    const note = notes.get(item.id);
+    return note ? { ...toRow(item, house, now), note: moverText(note) } : toRow(item, house, now);
+  });
   const banner = staleBanner(house.dataHour, now);
 
   return (
