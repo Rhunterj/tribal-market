@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blockOf } from "../src/slots.js";
-import { blockAverages, isHouseStale, nowVerdict, rhythmWindows } from "../src/verdict.js";
+import { blockAverages, isHouseStale, isThin, nowVerdict, rhythmWindows } from "../src/verdict.js";
 
 const LAST_HOUR = new Date("2026-12-22T10:00:00Z");
 const HOUR = 3600_000;
@@ -157,5 +157,14 @@ describe("blockAverages", () => {
     expect(avg[1]).toBeCloseTo(0.9, 10);
     expect(avg[2]).toBeNull();
     expect(avg[3]).toBeNull();
+  });
+});
+
+describe("isThin", () => {
+  it("flags quantities under 20", () => {
+    for (const q of [0, 1, 19]) expect(isThin(q)).toBe(true);
+  });
+  it("does not flag 20 or more, or an unknown quantity", () => {
+    for (const q of [20, 5000, null, undefined]) expect(isThin(q)).toBe(false);
   });
 });

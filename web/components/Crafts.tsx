@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import type { Craft } from "@tribal-market/core";
-import { gearTag, groupByProfession, LISTING_NOTE, profitText, reasonText, salePriceNote, timingText, visibleCrafts } from "@/lib/crafts";
+import { gearTag, groupByProfession, LISTING_NOTE, profitText, reasonText, salePriceNote, thinTag, timingText, visibleCrafts } from "@/lib/crafts";
 import { formatMoney, formatPct } from "@/lib/format";
 import { applyRecipeCode, knownSet, parseRecipeCode, readKnown, readProfessions, toggleKnown, writeKnown, writeProfessions, type Known } from "@/lib/known";
 import { itemName, qualityColor } from "@/lib/text";
@@ -178,7 +178,7 @@ export default function Crafts({ professions }: { professions: Profession[] }) {
 function RecipeRows({ craft: c, known, dim, expanded, onExpand, onKnown }: { craft: Craft; known: boolean; dim: boolean; expanded: boolean; onExpand: () => void; onKnown: (on: boolean) => void }) {
   const loss = c.profit !== null && c.profit < 0;
   const name = c.name;
-  const tag = gearTag(c);
+  const tag = gearTag(c) ?? thinTag(c);
   const note = salePriceNote(c);
   const detailId = `recipe-${c.recipeId}-ingredients`;
   return (

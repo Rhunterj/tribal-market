@@ -6,7 +6,7 @@ import type { ItemPoint } from "../src/types.js";
 const HOUSE = 1;
 const NOW = new Date("2026-12-21T12:00:00Z");
 const HOUR = 3600_000;
-const pt = (market: number): ItemPoint => ({ market, low: market - 1, quantity: 10, auctions: 1 });
+const pt = (market: number): ItemPoint => ({ market, low: market - 1, quantity: 100, auctions: 1 });
 
 async function fixture(days: number): Promise<Db> {
   const db = await pgliteDb();
@@ -145,6 +145,16 @@ describe("getCrafts", () => {
     const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
     // Armour and Profitable are gear (product 2454) and both earn more than Cheap, which is not.
     expect(crafts.map((c) => [c.name, c.gear])).toEqual([["Cheap", false], ["Armour", true], ["Profitable", true], ["Aaa unlisted", false], ["Unpriceable", true]]);
+    expect(crafts[1]!.profit!).toBeGreaterThan(crafts[0]!.profit!);
+  });
+
+  it("sorts a profitable thin market below a less profitable deep one", async () => {
+    const db = await fixture(2);
+    await saveRecipes(db, [{ id: 3, professionId: 171, professionName: "Alchemy", name: "Cheap", craftedItemId: 2449, craftedQuantity: 1, reagents: [{ itemId: 3371, quantity: 1 }] }], [], NOW);
+    await db.query("UPDATE item_state SET latest_qty = 5 WHERE item_id = 2454");
+    const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
+    expect(crafts.map((c) => [c.name, c.thin, c.gear])).toEqual([["Cheap", false, false], ["Profitable", true, false], ["Unpriceable", true, false]]);
+    expect(crafts[0]!.productQty).toBe(100);
     expect(crafts[1]!.profit!).toBeGreaterThan(crafts[0]!.profit!);
   });
 

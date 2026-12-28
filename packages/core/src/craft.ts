@@ -1,9 +1,9 @@
 import { CONFIG } from "./config.js";
-import { isCurrentlyListed } from "./verdict.js";
+import { isCurrentlyListed, isThin } from "./verdict.js";
 import { VENDOR_ITEM_IDS } from "./vendor.js";
 
 export type PriceSource = "auction" | "vendor";
-export type CraftItemState = { id: number; name: string | null; quality: number | null; latestMarket: number | null; latestLow: number | null; latestAt: Date | null; vendorPrice: number | null; medianLow: number | null };
+export type CraftItemState = { id: number; name: string | null; quality: number | null; latestMarket: number | null; latestLow: number | null; latestAt: Date | null; vendorPrice: number | null; medianLow: number | null; latestQty: number | null };
 export type Timing = { block: number } | { missing: "history" | "pattern" | "vendor" };
 export type CraftIngredient = { itemId: number; name: string | null; quality: number | null; quantity: number; unitPrice: number | null; source: PriceSource | null; buy: Timing };
 export type CraftReason = { kind: "stale" } | { kind: "product-unlisted" } | { kind: "no-price"; itemId: number; name: string | null };
@@ -22,6 +22,10 @@ export type Craft = {
   salePrice: "current" | "typical" | null;
   /** The product is equippable; unknown counts as false. */
   gear: boolean;
+  /** Units of the product listed now; null when it is not listed or the house is stale. */
+  productQty: number | null;
+  /** The product has so few units listed that its price is not to be trusted. */
+  thin: boolean;
   profit: number | null;
   marginPct: number | null;
   reason: CraftReason | null;
@@ -50,7 +54,7 @@ export function priceCraft(input: {
   gear?: boolean;
 }): Craft {
   const { recipe, items, timings, listedAnchor, stale, gear = false } = input;
-  const itemOf = (id: number): CraftItemState => items.get(id) ?? { id, name: null, quality: null, latestMarket: null, latestLow: null, latestAt: null, vendorPrice: null, medianLow: null };
+  const itemOf = (id: number): CraftItemState => items.get(id) ?? { id, name: null, quality: null, latestMarket: null, latestLow: null, latestAt: null, vendorPrice: null, medianLow: null, latestQty: null };
 
   // The price source is decided as if the house were fresh: it picks the timing, then a stale house nulls the prices.
   const decided = recipe.reagents.map((r) => {
@@ -69,6 +73,7 @@ export function priceCraft(input: {
 
   const product = itemOf(recipe.craftedItemId);
   const productListed = isCurrentlyListed(product.latestAt, listedAnchor) && product.latestLow !== null && product.latestLow > 0;
+  const productQty = !stale && productListed ? product.latestQty : null;
   const sell = timings.get(recipe.craftedItemId)?.best ?? HISTORY;
 
   let buy: Timing | null = null;
@@ -118,6 +123,8 @@ export function priceCraft(input: {
     saleValue,
     salePrice,
     gear,
+    productQty,
+    thin: isThin(productQty),
     profit,
     marginPct,
     reason,

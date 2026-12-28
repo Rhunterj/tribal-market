@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Craft } from "@tribal-market/core";
-import { gearTag, groupByProfession, LISTING_NOTE, parseProfessionIds, profitText, reasonText, salePriceNote, timingText, visibleCrafts } from "./crafts";
+import { gearTag, groupByProfession, LISTING_NOTE, parseProfessionIds, profitText, reasonText, salePriceNote, thinTag, timingText, visibleCrafts } from "./crafts";
 
 describe("timingText", () => {
   it("labels a block as day and hours", () => {
@@ -47,6 +47,8 @@ const craft = (recipeId: number, professionId: number, productId: number, profit
   marginPct: null,
   salePrice: null,
   gear: false,
+  productQty: null,
+  thin: false,
   reason: null,
   sell: { missing: "history" },
   buy: { missing: "history" },
@@ -96,6 +98,17 @@ describe("gearTag", () => {
   });
 });
 
+describe("thinTag", () => {
+  it("tags a thin non-gear product with its count", () => {
+    expect(thinTag({ ...craft(1, 1, 1), productQty: 5, thin: true })).toEqual({ text: "Thin market", title: "Only 5 listed: the price is one or two sellers' asking price" });
+  });
+  it("is absent for gear, deep markets and unknown quantities", () => {
+    expect(thinTag({ ...craft(1, 1, 1), productQty: 5, thin: true, gear: true })).toBeNull();
+    expect(thinTag({ ...craft(1, 1, 1), productQty: 20 })).toBeNull();
+    expect(thinTag(craft(1, 1, 1))).toBeNull();
+  });
+});
+
 describe("salePriceNote", () => {
   it("notes only a sale value taken from the typical price", () => {
     expect(salePriceNote({ ...craft(1, 1, 1), salePrice: "typical" })).toEqual({ text: "14-day typical", title: "The current lowest listing is above this item's usual price" });
@@ -105,5 +118,5 @@ describe("salePriceNote", () => {
 });
 
 describe("LISTING_NOTE", () => {
-  it("says profit comes from listings", () => expect(LISTING_NOTE).toBe("Profit uses listing prices, not sales. Gear and unusual prices are marked."));
+  it("says profit comes from listings", () => expect(LISTING_NOTE).toBe("Profit uses listing prices, not sales. Gear, thin markets and unusual prices are marked."));
 });

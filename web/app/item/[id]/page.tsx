@@ -12,6 +12,7 @@ import { db, faction, houseId } from "@/lib/db";
 import { parseItemId } from "@/lib/ids";
 import { toRow } from "@/lib/rows";
 import { heatmapStatus } from "@/lib/heat";
+import { listedThinLabel } from "@/lib/thin";
 import { collectingNote, coverageText, dayLabel, hourLabel, itemName, qualityColor, rhythmSentence, staleBanner, verdictLine } from "@/lib/text";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
 
   const { summary, rhythm } = detail;
   const row = toRow(summary, house, now);
+  const thinMarket = listedThinLabel(row);
   const banner = staleBanner(house.dataHour, now);
   const windows = rhythm ? rhythmWindows({ ...rhythm, weeksOfData: house.weeksOfData }) : null;
 
@@ -72,6 +74,11 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
       <div className="verdictRow">
         <span>{verdictLine(row)}</span>
         <VerdictBadge verdict={row.verdict} />
+        {thinMarket && (
+          <span className="muted" title={thinMarket.title}>
+            {thinMarket.text}
+          </span>
+        )}
       </div>
       <p>{rhythmSentence(windows)}</p>
       <p className="muted">Prices are listings, not completed sales. Times are EU server time.</p>

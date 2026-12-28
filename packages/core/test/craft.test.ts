@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ingredientPrice, priceCraft, type CraftItemState, type Timing } from "../src/craft.js";
 
 const NOW = new Date("2026-12-22T10:00:00Z");
-const base = { quality: 1, latestMarket: null, latestLow: null, latestAt: null, vendorPrice: null, medianLow: null };
-const product: CraftItemState = { ...base, id: 2454, name: "Elixir", latestLow: 1000, latestMarket: 1100, latestAt: NOW };
+const base = { quality: 1, latestMarket: null, latestLow: null, latestAt: null, vendorPrice: null, medianLow: null, latestQty: null };
+const product: CraftItemState = { ...base, id: 2454, name: "Elixir", latestLow: 1000, latestMarket: 1100, latestAt: NOW, latestQty: 100 };
 const earthroot: CraftItemState = { ...base, id: 2449, name: "Earthroot", latestMarket: 300, latestLow: 290, latestAt: NOW };
 const silverleaf: CraftItemState = { ...base, id: 765, name: "Silverleaf", latestMarket: 100, latestLow: 95, latestAt: NOW };
 const vial: CraftItemState = { ...base, id: 3371, name: "Empty Vial", vendorPrice: 20 };
@@ -120,6 +120,20 @@ describe("priceCraft", () => {
     const c = priceCraft(input({ items: [product, { ...earthroot, medianLow: 10 }, { ...silverleaf, medianLow: 10 }, vial] }));
     expect(c.ingredients.map((i) => i.unitPrice)).toEqual([300, 100, 20]);
     expect([c.cost, c.salePrice]).toEqual([420, "current"]);
+  });
+
+  it("reports the listed units of the product and marks a thin market", () => {
+    const thin = priceCraft(input({ items: withProduct({ latestQty: 5 }) }));
+    expect([thin.productQty, thin.thin]).toEqual([5, true]);
+    const deep = priceCraft(input({ items: withProduct({ latestQty: 20 }) }));
+    expect([deep.productQty, deep.thin]).toEqual([20, false]);
+  });
+
+  it("has no listed units and is not thin when the product is unlisted or the house is stale", () => {
+    const unlisted = priceCraft(input({ items: withProduct({ latestAt: null, latestQty: 5 }) }));
+    expect([unlisted.productQty, unlisted.thin]).toEqual([null, false]);
+    const stale = priceCraft(input({ items: withProduct({ latestQty: 5 }), stale: true }));
+    expect([stale.productQty, stale.thin]).toEqual([null, false]);
   });
 
   it("shows nothing when the house is stale", () => {

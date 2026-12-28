@@ -59,6 +59,11 @@ export function nowVerdict(s: {
   return { verdict: "normal", pct };
 }
 
+/** Fewer than CONFIG.thinUnits units listed: the price is only one or two sellers' asking price. Unknown is not flagged. */
+export function isThin(quantity: number | null | undefined): boolean {
+  return typeof quantity === "number" && quantity < CONFIG.thinUnits;
+}
+
 const SLOTS_PER_BLOCK = 3;
 const MIN_VALID_SLOTS_PER_BLOCK = 2;
 const MIN_VALID_BLOCKS = 28;
