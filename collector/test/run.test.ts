@@ -354,4 +354,37 @@ describe("sales stage", () => {
     expect(await count(db, "listing_live")).toBe(2);
     expect(vi.mocked(console.error)).toHaveBeenCalledWith(expect.stringContaining("Sales stage failed (ignored)"));
   });
+
+  it.each([
+    ["gap", new Date("2026-12-22T13:07:03Z"), 10],
+    ["shrunk", LATER, 1],
+  ])("logs why nothing was recorded (%s)", async (reason, lastModified, kept) => {
+    const many = (n: number): Bodies => ({ items: { auctions: [auction(1, 1)] }, commodities: { auctions: Array.from({ length: n }, (_, i) => auction(i + 2, 5)) } });
+    await collectOnce(db, fakeApi({ bodies: many(10) }), { houseId: HOUSE, now: NOW });
+    await collectOnce(db, fakeApi({ bodies: many(kept), lastModified }), { houseId: HOUSE, now: LATER_NOW });
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(`sales commodities: not recorded (${reason}), ${kept} listings`);
+    expect(await count(db, "sale_daily")).toBe(0);
+  });
+
+  const unreadable: [string, Record<string, unknown>, RegExp][] = [
+    ["parses to nothing", { time_left: "NEW_BAND" }, /commodities: only 0 of 1 priced listings are usable/],
+    [
+      "cannot be parsed",
+      Object.defineProperty({}, "time_left", { enumerable: true, get: () => { throw new Error("parse down"); } }),
+      /parse down/,
+    ],
+  ];
+
+  it.each(unreadable)("carries on when a kind's listings %s", async (_name, over, message) => {
+    // defineProperty, not a spread: spreading would call the getter here.
+    const bad = Object.defineProperties(auction(2, 10), Object.getOwnPropertyDescriptors(over));
+    const result = await collectOnce(db, fakeApi({ bodies: { items: { auctions: [auction(1, 1)] }, commodities: { auctions: [bad] } } }), {
+      houseId: HOUSE,
+      now: NOW,
+    });
+    expect(result).toMatchObject({ items: "written", commodities: "written", recipesSaved: 2 });
+    expect(result.namesFetched).toBeGreaterThan(0);
+    expect(await marks()).toEqual([false]);
+    expect(vi.mocked(console.error)).toHaveBeenCalledWith(expect.stringMatching(message));
+  });
 });

@@ -14,6 +14,7 @@ export const CONFIG = {
   ahCutPercent: 5,
   thinUnits: 20,
   salesMaxGapMinutes: 90,
+  salesStageSeconds: 60,
   salesRetentionDays: 90,
   salesWindowDays: 7,
   deadStockMinUnits: 10,
