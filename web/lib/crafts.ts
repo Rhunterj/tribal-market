@@ -1,6 +1,7 @@
 import { blockLabel, type Craft, type CraftReason, type Timing } from "@tribal-market/core";
 import { formatMoney } from "./format";
 import { parseIds } from "./ids";
+import { saleTag, type Tag } from "./sale";
 import { itemName } from "./text";
 import { thinLabel } from "./thin";
 
@@ -45,13 +46,19 @@ export const profitText = (c: Craft): string => (c.profit === null ? "" : format
 
 type Note = { text: string; title: string };
 
-export const LISTING_NOTE = "Profit uses listing prices, not sales. Gear, thin markets and unusual prices are marked.";
+export const LISTING_NOTE = 'Profit uses listing prices, not sales. "Sells" means confirmed purchases were seen; gear, thin markets and unusual prices are marked.';
 
 /** The tag beside a gear recipe's name, or null. */
 export const gearTag = (c: Craft): Note | null => (c.gear ? { text: "Asking price", title: "Gear is listed at prices that often do not sell" } : null);
 
 /** The tag beside a thinly listed product's name, or null. Gear has its own tag already. */
 export const thinTag = (c: Craft): Note | null => (c.gear ? null : thinLabel(c.productQty));
+
+/** The one tag beside a recipe's name: Rarely sells, else Sells, else gear, else thin market. */
+export function craftTag(c: Craft): Tag | null {
+  const listing = gearTag(c) ?? thinTag(c);
+  return saleTag(c.sale) ?? (listing && { tone: "muted", ...listing });
+}
 
 /** The note on a sale value capped at the typical price, or null. */
 export const salePriceNote = (c: Craft): Note | null => (c.salePrice === "typical" ? { text: "14-day typical", title: "The current lowest listing is above this item's usual price" } : null);

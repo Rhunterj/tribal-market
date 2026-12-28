@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Craft } from "@tribal-market/core";
-import { gearTag, groupByProfession, LISTING_NOTE, parseProfessionIds, profitText, reasonText, salePriceNote, thinTag, timingText, visibleCrafts } from "./crafts";
+import { craftTag, gearTag, groupByProfession, LISTING_NOTE, parseProfessionIds, profitText, reasonText, salePriceNote, thinTag, timingText, visibleCrafts } from "./crafts";
 
 describe("timingText", () => {
   it("labels a block as day and hours", () => {
@@ -49,6 +49,7 @@ const craft = (recipeId: number, professionId: number, productId: number, profit
   gear: false,
   productQty: null,
   thin: false,
+  sale: null,
   reason: null,
   sell: { missing: "history" },
   buy: { missing: "history" },
@@ -117,6 +118,27 @@ describe("salePriceNote", () => {
   });
 });
 
+describe("craftTag", () => {
+  const base = craft(1, 1, 1);
+  const gear = { gear: true };
+  const thin = { thin: true, productQty: 5 };
+  const sells = { sale: { kind: "sells", soldUnits: 1200, avgPrice: 4100 } } as const;
+  const dead = { sale: { kind: "dead", ranOut: 34 } } as const;
+
+  it("puts Rarely sells first", () => {
+    expect(craftTag({ ...base, ...gear, ...thin, ...dead })).toEqual({ tone: "warn", text: "Rarely sells", title: "34 listed units ran out unsold in the last 7 days" });
+  });
+  it("puts Sells above the gear tag", () => {
+    expect(craftTag({ ...base, ...gear, ...thin, ...sells })).toEqual({ tone: "good", text: "Sells", title: "At least 1,200 sold in the last 7 days, about 41s each" });
+  });
+  it("then tags gear, then a thin market", () => {
+    expect(craftTag({ ...base, ...gear, ...thin })).toEqual({ tone: "muted", text: "Asking price", title: "Gear is listed at prices that often do not sell" });
+    expect(craftTag({ ...base, ...thin })).toEqual({ tone: "muted", text: "Thin market", title: "Only 5 listed: the price is one or two sellers' asking price" });
+  });
+  it("is null when there is nothing to say", () => expect(craftTag(base)).toBeNull());
+});
+
 describe("LISTING_NOTE", () => {
-  it("says profit comes from listings", () => expect(LISTING_NOTE).toBe("Profit uses listing prices, not sales. Gear, thin markets and unusual prices are marked."));
+  it("says profit comes from listings and what Sells means", () =>
+    expect(LISTING_NOTE).toBe('Profit uses listing prices, not sales. "Sells" means confirmed purchases were seen; gear, thin markets and unusual prices are marked.'));
 });

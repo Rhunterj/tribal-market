@@ -1,4 +1,5 @@
 import { CONFIG } from "./config.js";
+import type { SaleSignal } from "./sale-signal.js";
 import { isCurrentlyListed, isThin } from "./verdict.js";
 import { VENDOR_ITEM_IDS } from "./vendor.js";
 
@@ -26,6 +27,8 @@ export type Craft = {
   productQty: number | null;
   /** The product has so few units listed that its price is not to be trusted. */
   thin: boolean;
+  /** What the recorded sales say about the product. */
+  sale: SaleSignal;
   profit: number | null;
   marginPct: number | null;
   reason: CraftReason | null;
@@ -52,8 +55,9 @@ export function priceCraft(input: {
   listedAnchor: Date | null;
   stale: boolean;
   gear?: boolean;
+  sale?: SaleSignal;
 }): Craft {
-  const { recipe, items, timings, listedAnchor, stale, gear = false } = input;
+  const { recipe, items, timings, listedAnchor, stale, gear = false, sale = null } = input;
   const itemOf = (id: number): CraftItemState => items.get(id) ?? { id, name: null, quality: null, latestMarket: null, latestLow: null, latestAt: null, vendorPrice: null, medianLow: null, latestQty: null };
 
   // The price source is decided as if the house were fresh: it picks the timing, then a stale house nulls the prices.
@@ -125,6 +129,7 @@ export function priceCraft(input: {
     gear,
     productQty,
     thin: isThin(productQty),
+    sale,
     profit,
     marginPct,
     reason,

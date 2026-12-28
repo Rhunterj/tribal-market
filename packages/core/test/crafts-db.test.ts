@@ -105,7 +105,8 @@ describe("getCrafts", () => {
     expect(t.crafts[0]!.buy).toEqual({ missing: "history" });
   });
 
-  it("runs at most four queries however many recipes there are, and returns what an unwrapped db returns", async () => {
+  // Five: the sale counts are their own query, so that a database without sale_daily still gets its crafts.
+  it("runs at most five queries however many recipes there are, and returns what an unwrapped db returns", async () => {
     const db = await fixture(2);
     const extra = Array.from({ length: 6 }, (_, k) => ({ id: 10 + k, professionId: 171, professionName: "Alchemy", name: `Extra ${k}`, craftedItemId: 2454, craftedQuantity: 1, reagents: [{ itemId: 2449, quantity: k + 1 }, { itemId: 3371, quantity: 1 }] }));
     await saveRecipes(db, extra, [], NOW);
@@ -113,7 +114,7 @@ describe("getCrafts", () => {
     const counting: Db = { query: (sql, params) => (queries++, db.query(sql, params)), tx: (fn) => db.tx(fn) };
     const counted = await getCrafts(counting, HOUSE, [171], NOW);
     expect(counted.crafts).toHaveLength(8);
-    expect(queries).toBeLessThanOrEqual(4);
+    expect(queries).toBeLessThanOrEqual(5);
     expect(counted).toEqual(await getCrafts(db, HOUSE, [171], NOW));
   });
 
@@ -173,6 +174,43 @@ describe("getCrafts", () => {
     await db.query("UPDATE item_state SET median_low14 = 500 WHERE item_id = 2454");
     const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
     expect([crafts[0]!.saleValue, crafts[0]!.salePrice]).toEqual([475, "typical"]);
+  });
+
+  const sold = (db: Db, itemId: number, soldUnits: number, soldValue: number, ranOut: number) =>
+    db.query("INSERT INTO sale_daily (item_id, house_id, day, sold_units, sold_value, left_early, ran_out) VALUES ($1, $2, '2026-12-20', $3, $4, 0, $5)", [itemId, HOUSE, soldUnits, soldValue, ranOut]);
+  const cheap = { id: 3, professionId: 171, professionName: "Alchemy", name: "Cheap", craftedItemId: 2449, craftedQuantity: 1, reagents: [{ itemId: 3371, quantity: 1 }] };
+
+  it("reports the product's sale signal", async () => {
+    const db = await fixture(2);
+    await saveRecipes(db, [cheap], [], NOW);
+    await sold(db, 2454, 4, 4002, 0);
+    const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
+    expect(Object.fromEntries(crafts.map((c) => [c.name, c.sale]))).toEqual({ Profitable: { kind: "sells", soldUnits: 4, avgPrice: 1000 }, Cheap: null, Unpriceable: { kind: "sells", soldUnits: 4, avgPrice: 1000 } });
+  });
+
+  it("keeps gear that is proven to sell in the top tier", async () => {
+    const db = await fixture(2);
+    await saveRecipes(db, [cheap], [], NOW);
+    await upsertItems(db, [{ id: 2454, name: "Elixir", quality: 1, icon: null, equippable: true }]);
+    await sold(db, 2454, 1, 1000, 0);
+    const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
+    expect(crafts.map((c) => c.name)).toEqual(["Profitable", "Cheap", "Unpriceable"]);
+  });
+
+  it("drops a dead recipe below the others that have a profit", async () => {
+    const db = await fixture(2);
+    await saveRecipes(db, [cheap], [], NOW);
+    await sold(db, 2454, 0, 0, 30);
+    const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
+    expect(crafts.map((c) => [c.name, c.gear, c.thin, c.sale?.kind ?? null])).toEqual([["Cheap", false, false, null], ["Profitable", false, false, "dead"], ["Unpriceable", false, false, "dead"]]);
+    expect(crafts[1]!.profit!).toBeGreaterThan(crafts[0]!.profit!);
+  });
+
+  it("works before the collector has created sale_daily", async () => {
+    const db = await fixture(2);
+    await db.query("DROP TABLE sale_daily");
+    const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
+    expect(crafts.map((c) => [c.name, c.sale])).toEqual([["Profitable", null], ["Unpriceable", null]]);
   });
 
   it("gives no profit for a stale house", async () => {

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { CONFIG, rhythmWindows } from "@tribal-market/core";
-import { getHouseInfo, getItemDetail } from "@tribal-market/core/db";
+import { CONFIG, rhythmWindows, saleSignal } from "@tribal-market/core";
+import { getHouseInfo, getItemDetail, getSaleStats } from "@tribal-market/core/db";
 import PriceChart, { type ChartPoint } from "@/components/PriceChart";
 import RhythmHeatmap from "@/components/RhythmHeatmap";
 import SiteNav from "@/components/SiteNav";
@@ -12,6 +12,7 @@ import { db, faction, houseId } from "@/lib/db";
 import { parseItemId } from "@/lib/ids";
 import { toRow } from "@/lib/rows";
 import { heatmapStatus } from "@/lib/heat";
+import { saleTag } from "@/lib/sale";
 import { listedThinLabel } from "@/lib/thin";
 import { collectingNote, coverageText, dayLabel, hourLabel, itemName, qualityColor, rhythmSentence, staleBanner, verdictLine } from "@/lib/text";
 
@@ -22,12 +23,21 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
   if (id === null) notFound();
 
   const now = new Date();
-  const [detail, house] = await Promise.all([getItemDetail(db(), houseId(), id, now), getHouseInfo(db(), houseId(), now)]);
+  const [detail, house, sales] = await Promise.all([
+    getItemDetail(db(), houseId(), id, now),
+    getHouseInfo(db(), houseId(), now),
+    // An extra: without it the page is still worth showing.
+    getSaleStats(db(), houseId(), [id], now).catch((err: unknown) => {
+      console.error("Could not load sale counts", err);
+      return null;
+    }),
+  ]);
   if (!detail) notFound();
 
   const { summary, rhythm } = detail;
   const row = toRow(summary, house, now);
   const thinMarket = listedThinLabel(row);
+  const sale = saleTag(saleSignal(sales?.get(id)));
   const banner = staleBanner(house.dataHour, now);
   const windows = rhythm ? rhythmWindows({ ...rhythm, weeksOfData: house.weeksOfData }) : null;
 
@@ -80,6 +90,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
           </span>
         )}
       </div>
+      {sale && <p style={{ color: sale.tone === "warn" ? "var(--loss)" : "#6fdc8c" }}>{sale.title}</p>}
       <p>{rhythmSentence(windows)}</p>
       <p className="muted">Prices are listings, not completed sales. Times are EU server time.</p>
       {thin && <p className="muted">{collectingNote(house.firstHour)}</p>}

@@ -3,11 +3,14 @@
 import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import type { Craft } from "@tribal-market/core";
-import { gearTag, groupByProfession, LISTING_NOTE, profitText, reasonText, salePriceNote, thinTag, timingText, visibleCrafts } from "@/lib/crafts";
+import { craftTag, groupByProfession, LISTING_NOTE, profitText, reasonText, salePriceNote, timingText, visibleCrafts } from "@/lib/crafts";
 import { formatMoney, formatPct } from "@/lib/format";
 import { applyRecipeCode, knownSet, parseRecipeCode, readKnown, readProfessions, toggleKnown, writeKnown, writeProfessions, type Known } from "@/lib/known";
 import { itemName, qualityColor } from "@/lib/text";
 import styles from "./Crafts.module.css";
+import badge from "./VerdictBadge.module.css";
+
+const tagClass = { good: `${badge.badge} ${badge.good}`, warn: `${badge.badge} ${badge.bad}`, muted: `muted ${styles.tag}` };
 
 type Profession = { id: number; name: string };
 
@@ -178,7 +181,7 @@ export default function Crafts({ professions }: { professions: Profession[] }) {
 function RecipeRows({ craft: c, known, dim, expanded, onExpand, onKnown }: { craft: Craft; known: boolean; dim: boolean; expanded: boolean; onExpand: () => void; onKnown: (on: boolean) => void }) {
   const loss = c.profit !== null && c.profit < 0;
   const name = c.name;
-  const tag = gearTag(c) ?? thinTag(c);
+  const tag = craftTag(c);
   const note = salePriceNote(c);
   const detailId = `recipe-${c.recipeId}-ingredients`;
   return (
@@ -194,7 +197,7 @@ function RecipeRows({ craft: c, known, dim, expanded, onExpand, onKnown }: { cra
               {c.craftedQuantity > 1 ? ` ×${c.craftedQuantity}` : ""}
             </Link>
             {tag && (
-              <span className={`muted ${styles.tag}`} title={tag.title}>
+              <span className={tagClass[tag.tone]} title={tag.title}>
                 {tag.text}
               </span>
             )}

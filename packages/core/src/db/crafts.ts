@@ -1,8 +1,10 @@
 import { CONFIG } from "../config.js";
 import { priceCraft, type Craft, type CraftItemState, type Timing } from "../craft.js";
+import { saleSignal } from "../sale-signal.js";
 import { isHouseStale, rhythmWindows } from "../verdict.js";
 import type { Db } from "./db.js";
 import { getHouseInfo, type HouseInfo } from "./read.js";
+import { getSaleStats } from "./sale-read.js";
 
 export async function listProfessions(db: Db): Promise<{ id: number; name: string; recipes: number }[]> {
   const { rows } = await db.query<{ id: number; name: string; recipes: number }>(
@@ -17,7 +19,7 @@ type ItemRow = { id: number; name: string | null; quality: number | null; vendor
 const ITEM_IDS_OF_RECIPES = `SELECT crafted_item_id AS id FROM recipe WHERE id = ANY($1::int[])
   UNION SELECT item_id FROM recipe_reagent WHERE recipe_id = ANY($1::int[])`;
 
-/** Recipes of the given professions priced against the house's latest state. Four queries however many recipes there are. */
+/** Recipes of the given professions priced against the house's latest state. Five queries however many recipes there are. */
 export async function getCrafts(db: Db, houseId: number, professionIds: number[], now: Date): Promise<{ crafts: Craft[]; house: HouseInfo }> {
   const house = await getHouseInfo(db, houseId, now);
   if (professionIds.length === 0) return { crafts: [], house };
@@ -35,7 +37,7 @@ export async function getCrafts(db: Db, houseId: number, professionIds: number[]
 
   const recipeIds = recipes.map((r) => r.id);
   const itemIds = [...new Set(recipes.flatMap((r) => [r.crafted_item_id, ...r.reagents.map((g) => g.itemId)]))];
-  const [itemRows, rhythmRows] = await Promise.all([
+  const [itemRows, rhythmRows, saleStats] = await Promise.all([
     db.query<ItemRow>(
       `WITH ids AS (${ITEM_IDS_OF_RECIPES})
        SELECT ids.id, i.name, i.quality, i.vendor_price, s.latest_market, s.latest_low, s.latest_at, s.latest_qty,
@@ -49,6 +51,8 @@ export async function getCrafts(db: Db, houseId: number, professionIds: number[]
       `SELECT item_id, ratio_sum, n FROM rhythm WHERE house_id = $2 AND item_id IN (${ITEM_IDS_OF_RECIPES})`,
       [recipeIds, houseId],
     ),
+    // Its own query: it alone has to survive a database without sale_daily.
+    getSaleStats(db, houseId, [...new Set(recipes.map((r) => r.crafted_item_id))], now),
   ]);
 
   const items = new Map<number, CraftItemState>(
@@ -77,10 +81,12 @@ export async function getCrafts(db: Db, houseId: number, professionIds: number[]
       listedAnchor: house.stateHour,
       stale,
       gear: gear.has(r.crafted_item_id),
+      sale: saleSignal(saleStats.get(r.crafted_item_id)),
     }),
   );
-  // Trustworthy profits first, then profitable gear (its listings often do not sell) and thin markets, then recipes without a profit.
-  const tier = (c: Craft) => (c.profit === null ? 2 : c.gear || c.thin ? 1 : 0);
+  // Trustworthy profits first (proven to sell, or a deep market that is not gear), then the other profits
+  // (dead stock, unproven gear, thin markets), then recipes without a profit.
+  const tier = (c: Craft) => (c.profit === null ? 2 : c.sale?.kind !== "dead" && (c.sale?.kind === "sells" || !(c.gear || c.thin)) ? 0 : 1);
   crafts.sort((a, b) => tier(a) - tier(b) || (b.profit ?? 0) - (a.profit ?? 0) || a.name.localeCompare(b.name));
   return { crafts, house };
 }
