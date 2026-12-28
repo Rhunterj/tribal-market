@@ -306,3 +306,52 @@ describe("recipe stage", () => {
     expect(peak).toBe(10);
   });
 });
+
+describe("sales stage", () => {
+  const LATER = new Date("2026-12-22T11:07:03Z");
+  const LATER_NOW = new Date("2026-12-22T11:20:00Z");
+  const auction = (id: number, quantity: number, over: Record<string, unknown> = {}) => ({ id, item: { id: 100 + id }, quantity, time_left: "LONG", unit_price: 40, ...over });
+  const bodies = (quantity: number): Bodies => ({ items: { auctions: [auction(1, 1)] }, commodities: { auctions: [auction(2, quantity)] } });
+  const marks = async () => (await db.query<{ commodity: boolean }>("SELECT commodity FROM listing_mark ORDER BY commodity")).rows.map((r) => r.commodity);
+  /** A database whose sales transactions fail. */
+  const salesDown = (): Db => ({
+    ...db,
+    tx: (fn) =>
+      db.tx((tx) => fn({ ...tx, query: (sql, params) => (sql.includes("listing_mark") ? Promise.reject(new Error("sales down")) : tx.query(sql, params)) })),
+  });
+
+  it("takes a baseline of both kinds, then records what changed", async () => {
+    await collectOnce(db, fakeApi({ bodies: bodies(10) }), { houseId: HOUSE, now: NOW });
+    expect(await marks()).toEqual([false, true]);
+    expect(await count(db, "listing_live")).toBe(2);
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith("sales commodities: baseline of 1 listings");
+
+    await collectOnce(db, fakeApi({ bodies: bodies(6), lastModified: LATER }), { houseId: HOUSE, now: LATER_NOW });
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith("sales commodities: 4 sold, 0 left early, 0 ran out (+0 -0 listings)");
+    expect((await db.query("SELECT item_id, sold_units FROM sale_daily")).rows).toEqual([{ item_id: 102, sold_units: 4 }]);
+  });
+
+  it("does not sync an unchanged snapshot", async () => {
+    await collectOnce(db, fakeApi(), { houseId: HOUSE, now: NOW });
+    vi.mocked(console.log).mockClear();
+    await collectOnce(db, fakeApi(), { houseId: HOUSE, now: NOW });
+    expect(vi.mocked(console.log)).not.toHaveBeenCalledWith(expect.stringMatching(/^sales /));
+  });
+
+  it("does not fail the run or stop the recipe and name stages when it throws", async () => {
+    const result = await collectOnce(salesDown(), fakeApi(), { houseId: HOUSE, now: NOW });
+    expect(result).toMatchObject({ items: "written", commodities: "written", recipesSaved: 2 });
+    expect(result.namesFetched).toBeGreaterThan(0);
+    expect(vi.mocked(console.error)).toHaveBeenCalledWith(expect.stringMatching(/^Sales stage failed \(ignored\): .*sales down/));
+    expect(await count(db, "listing_live")).toBe(0);
+  });
+
+  it("skips a kind whose listings have lost their time_left, rather than counting all as gone", async () => {
+    await collectOnce(db, fakeApi({ bodies: bodies(10) }), { houseId: HOUSE, now: NOW });
+    const changed: Bodies = { items: { auctions: [auction(1, 1)] }, commodities: { auctions: [auction(2, 10, { time_left: "NEW_BAND" })] } };
+    await collectOnce(db, fakeApi({ bodies: changed, lastModified: LATER }), { houseId: HOUSE, now: LATER_NOW });
+    expect(await count(db, "sale_daily")).toBe(0);
+    expect(await count(db, "listing_live")).toBe(2);
+    expect(vi.mocked(console.error)).toHaveBeenCalledWith(expect.stringContaining("Sales stage failed (ignored)"));
+  });
+});

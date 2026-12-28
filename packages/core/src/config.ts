@@ -13,4 +13,9 @@ export const CONFIG = {
   recipeSyncDays: 7,
   ahCutPercent: 5,
   thinUnits: 20,
+  salesMaxGapMinutes: 90,
+  salesRetentionDays: 90,
+  salesWindowDays: 7,
+  deadStockMinUnits: 10,
+  deadStockEarlyShare: 0.1,
 } as const;

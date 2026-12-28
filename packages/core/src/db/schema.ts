@@ -95,6 +95,33 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
      id boolean PRIMARY KEY DEFAULT true,
      completed_at timestamptz
    )`,
+  // Sales signals: the listings of the last synced snapshot, which snapshot that is, and per-day counts.
+  `CREATE TABLE IF NOT EXISTS listing_live (
+     house_id int NOT NULL,
+     id bigint NOT NULL,
+     item_id int NOT NULL,
+     unit_price bigint NOT NULL,
+     quantity int NOT NULL,
+     band smallint NOT NULL,
+     commodity boolean NOT NULL,
+     PRIMARY KEY (house_id, id)
+   )`,
+  `CREATE TABLE IF NOT EXISTS listing_mark (
+     house_id int NOT NULL,
+     commodity boolean NOT NULL,
+     snapshot_at timestamptz NOT NULL,
+     PRIMARY KEY (house_id, commodity)
+   )`,
+  `CREATE TABLE IF NOT EXISTS sale_daily (
+     item_id int NOT NULL,
+     house_id int NOT NULL,
+     day date NOT NULL,
+     sold_units int NOT NULL,
+     sold_value bigint NOT NULL,
+     left_early int NOT NULL,
+     ran_out int NOT NULL,
+     PRIMARY KEY (item_id, house_id, day)
+   )`,
 ];
 
-export const TABLES = ["item", "item_name_miss", "snapshot_mark", "hour_log", "price_hourly", "price_daily", "rhythm", "item_state", "recipe", "recipe_reagent", "recipe_pending", "recipe_sync"] as const;
+export const TABLES = ["item", "item_name_miss", "snapshot_mark", "hour_log", "price_hourly", "price_daily", "rhythm", "item_state", "recipe", "recipe_reagent", "recipe_pending", "recipe_sync", "listing_live", "listing_mark", "sale_daily"] as const;

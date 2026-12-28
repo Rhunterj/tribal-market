@@ -1,4 +1,4 @@
-import { parseSnapshot, reduceListings } from "@tribal-market/core";
+import { parseListings, parseSnapshot, reduceListings, type SaleListing } from "@tribal-market/core";
 import {
   getSnapshotMark,
   pendingRecipes,
@@ -8,6 +8,8 @@ import {
   recordNameMisses,
   refreshState,
   saveRecipes,
+  syncListings,
+  pruneSales,
   unknownItemIds,
   upsertItems,
   writeHour,
@@ -24,10 +26,18 @@ const NAMES_PER_RUN = 500;
 const NAME_CONCURRENCY = 10;
 const RECIPES_PER_RUN = 500;
 const RECIPE_CONCURRENCY = 10;
+const MIN_SALES_PARSE_SHARE = 0.99;
 
 const truncateToUtcHour = (d: Date) => new Date(Math.floor(d.getTime() / 3_600_000) * 3_600_000);
 
-async function collectKind(db: Db, api: Api, houseId: number, kind: Kind): Promise<{ result: "written" | "unchanged"; newSlots: number }> {
+type KindResult = {
+  result: "written" | "unchanged";
+  newSlots: number;
+  /** For the sales stage, only when a snapshot was written. Parsed here so the raw body is not kept. */
+  sales?: { listings: SaleListing[]; snapshotAt: Date; priced: number };
+};
+
+async function collectKind(db: Db, api: Api, houseId: number, kind: Kind): Promise<KindResult> {
   const mark = await getSnapshotMark(db, houseId, kind);
   const snapshot = await api.fetchSnapshot(houseId, kind, mark);
   if (snapshot.status === "unchanged" || (mark && snapshot.lastModified <= mark)) return { result: "unchanged", newSlots: 0 };
@@ -42,7 +52,21 @@ async function collectKind(db: Db, api: Api, houseId: number, kind: Kind): Promi
     lastModified: snapshot.lastModified,
     points,
   });
-  return { result: "written", newSlots };
+  // Listings without a time_left are dropped by parseListings; if many are, the API changed and a sync would count them as gone.
+  const priced = listings.reduce((n, l) => (l.unitPrice === null ? n : n + 1), 0);
+  return { result: "written", newSlots, sales: { listings: parseListings(snapshot.body), snapshotAt: snapshot.lastModified, priced } };
+}
+
+/** Records confirmed sales and listing exits for one kind. Throws on failure; the caller only logs it. */
+async function syncSales(db: Db, houseId: number, kind: Kind, sales: NonNullable<KindResult["sales"]>): Promise<void> {
+  const { listings, snapshotAt, priced } = sales;
+  if (listings.length < priced * MIN_SALES_PARSE_SHARE) throw new Error(`${kind}: only ${listings.length} of ${priced} priced listings are usable; not synced`);
+  const r = await syncListings(db, { houseId, commodity: kind === "commodities", snapshotAt, listings });
+  console.log(
+    r.recorded
+      ? `sales ${kind}: ${r.sold} sold, ${r.leftEarly} left early, ${r.ranOut} ran out (+${r.added} -${r.removed} listings)`
+      : `sales ${kind}: baseline of ${listings.length} listings`,
+  );
 }
 
 async function fetchNames(api: Api, ids: number[]): Promise<{ found: Item[]; missed: number[]; failed: number }> {
@@ -108,6 +132,24 @@ export async function collectOnce(
       await prune(db, opts.now);
     } catch (err) {
       stageError = err;
+    }
+  }
+  // Sales stage: one kind at a time to bound memory; nothing here can fail the run.
+  for (const [i, kind] of KINDS.entries()) {
+    const s = settled[i]!;
+    if (s.status !== "fulfilled" || !s.value.sales) continue;
+    try {
+      await syncSales(db, opts.houseId, kind, s.value.sales);
+    } catch (err) {
+      console.error(`Sales stage failed (ignored): ${describeError(err)}`);
+    }
+    s.value.sales = undefined;
+  }
+  if (ok.some((r) => r.result === "written")) {
+    try {
+      await pruneSales(db, opts.now);
+    } catch (err) {
+      console.error(`Sales stage failed (ignored): ${describeError(err)}`);
     }
   }
   // Recipes come before names so that new ingredient and product ids are named in the same run.
