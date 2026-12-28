@@ -66,7 +66,8 @@ export async function getCrafts(db: Db, houseId: number, professionIds: number[]
   }
   for (const id of itemIds) if (!timings.has(id)) timings.set(id, { best: missing, worst: missing });
 
-  const gear = new Set(itemRows.rows.filter((r) => r.equippable === true).map((r) => r.id));
+  // A product Blizzard has no item record for (no name) is treated as gear: on this realm those are almost all crafted armour.
+  const gear = new Set(itemRows.rows.filter((r) => r.equippable === true || r.name === null).map((r) => r.id));
   const stale = isHouseStale(house.dataHour, now);
   const crafts = recipes.map((r) =>
     priceCraft({

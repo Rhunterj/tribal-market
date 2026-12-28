@@ -128,6 +128,15 @@ describe("getCrafts", () => {
     expect(await gearOf(db)).toBe(true);
   });
 
+  it("counts a product Blizzard has no item record for as gear", async () => {
+    const db = await fixture(2);
+    await saveRecipes(db, [{ id: 7, professionId: 171, professionName: "Alchemy", name: "Nameless", craftedItemId: 8888, craftedQuantity: 1, reagents: [{ itemId: 3371, quantity: 1 }] }], [], NOW);
+    const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
+    const nameless = crafts.find((c) => c.name === "Nameless")!;
+    expect(nameless.productName).toBeNull();
+    expect(nameless.gear).toBe(true);
+  });
+
   it("sorts profitable non-gear, then profitable gear, then recipes without a profit", async () => {
     const db = await fixture(2);
     const recipe = (id: number, name: string, craftedItemId: number, reagent: number) => ({ id, professionId: 171, professionName: "Alchemy", name, craftedItemId, craftedQuantity: 1, reagents: [{ itemId: reagent, quantity: 1 }] });
