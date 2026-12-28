@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NowVerdict } from "@tribal-market/core";
-import { ageText, chartSummary, collectingNote, coverageText, dayLabel, hourLabel, historyText, itemName, priceText, qualityColor, rhythmSentence, staleBanner, VERDICT_BADGE, verdictLine } from "./text";
+import { ageText, chartSummary, collectingNote, coverageText, dayLabel, hourLabel, historyText, itemName, noMoversText, priceText, qualityColor, rhythmSentence, staleBanner, VERDICT_BADGE, verdictLine } from "./text";
 
 describe("itemName", () => {
   it("uses the name when known", () => expect(itemName({ id: 5, name: "Black Lotus" })).toBe("Black Lotus"));
@@ -66,6 +66,20 @@ describe("rhythmSentence", () => {
     );
   });
   it("says so when there is no pattern", () => expect(rhythmSentence(null)).toBe("No clear weekly pattern yet"));
+});
+
+describe("noMoversText", () => {
+  const now = new Date("2026-12-28T12:00:00Z");
+  const house = { firstHour: new Date("2026-12-22T10:00:00Z"), dataHour: now, weeksOfData: 6 / 7 };
+  it("does not say it is still collecting once verdicts have enough history", () => {
+    expect(noMoversText(house, now)).toBe("No big moves in well-stocked items right now.");
+  });
+  it("says so while there is too little history", () => {
+    expect(noMoversText({ ...house, weeksOfData: 1 / 7 }, now)).toBe(collectingNote(house.firstHour));
+  });
+  it("blames stale data first", () => {
+    expect(noMoversText({ ...house, dataHour: new Date("2026-12-26T12:00:00Z") }, now)).toBe("No movers while the data is out of date.");
+  });
 });
 
 describe("collectingNote", () => {

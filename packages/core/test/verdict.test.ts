@@ -25,6 +25,21 @@ describe("nowVerdict", () => {
     expect(nowVerdict({ ...base, latestMarket: 5000, median14: null }).verdict).toBe("insufficient");
   });
 
+  it("gives a thin market no verdict, however far the price is from the norm", () => {
+    for (const latestQty of [0, 19]) {
+      expect(nowVerdict({ ...base, latestQty, latestMarket: 500_000, median14: 1000 })).toEqual({ verdict: "insufficient", pct: null });
+    }
+    for (const latestQty of [20, null, undefined]) {
+      expect(nowVerdict({ ...base, latestQty, latestMarket: 1100, median14: 1000 }).verdict).toBe("good");
+    }
+  });
+
+  it("says unlisted or stale rather than thin", () => {
+    const thin = { ...base, latestQty: 1, latestMarket: 1200, median14: 1000 };
+    expect(nowVerdict({ ...thin, latestAt: new Date(LAST_HOUR.getTime() - 5 * HOUR) }).verdict).toBe("unlisted");
+    expect(nowVerdict({ ...thin, now: new Date(LAST_HOUR.getTime() + 25 * HOUR) }).verdict).toBe("stale");
+  });
+
   it("is unlisted, with no percentage, when the latest price is older than the house's last hour minus one hour", () => {
     // Listed for the first 6 of the last 14 days (passes the share rule), gone for 8 days.
     const gone = { ...base, hoursListed14d: 144, latestMarket: 1200, median14: 1000, latestAt: new Date(LAST_HOUR.getTime() - 8 * 24 * HOUR) };

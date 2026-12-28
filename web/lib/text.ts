@@ -68,6 +68,13 @@ export function collectingNote(firstHour: Date | null): string {
   return `${firstHour ? `Collecting since ${dayMonth.format(firstHour)}` : "No data collected yet"}. ${needs}`;
 }
 
+/** Why the movers list is empty. */
+export function noMoversText(house: { firstHour: Date | null; dataHour: Date | null; weeksOfData: number }, now: Date): string {
+  if (isHouseStale(house.dataHour, now)) return "No movers while the data is out of date.";
+  if (house.weeksOfData * 7 < CONFIG.minDays) return collectingNote(house.firstHour);
+  return "No big moves in well-stocked items right now.";
+}
+
 /** "10 min", "3 h", "3 days"; null under a minute. */
 function ageSpan(then: Date, now: Date): string | null {
   const minutes = Math.floor((now.getTime() - then.getTime()) / 60_000);

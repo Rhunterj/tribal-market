@@ -29,6 +29,7 @@ export function isCurrentlyListed(latestAt: Date | null, anchor: Date | null): b
  */
 export function nowVerdict(s: {
   latestMarket: number | null;
+  latestQty?: number | null;
   latestAt: Date | null;
   median14: number | null;
   daysOfData: number;
@@ -41,6 +42,8 @@ export function nowVerdict(s: {
   if (s.now !== null && isHouseStale(s.dataHour, s.now)) return { verdict: "stale", pct: null };
   const { latestMarket, median14 } = s;
   if (latestMarket === null || !isCurrentlyListed(s.latestAt, s.listedAnchor)) return { verdict: "unlisted", pct: null };
+  // A thin market's price is one or two sellers' asking price: nothing to judge.
+  if (isThin(s.latestQty)) return { verdict: "insufficient", pct: null };
   if (
     median14 === null ||
     median14 <= 0 ||

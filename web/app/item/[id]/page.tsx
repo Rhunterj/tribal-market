@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { CONFIG, rhythmWindows, saleSignal } from "@tribal-market/core";
+import { rhythmWindows, saleSignal } from "@tribal-market/core";
 import { getHouseInfo, getItemDetail, getSaleStats } from "@tribal-market/core/db";
 import PriceChart, { type ChartPoint } from "@/components/PriceChart";
 import RhythmHeatmap from "@/components/RhythmHeatmap";
@@ -13,7 +13,7 @@ import { parseItemId } from "@/lib/ids";
 import { toRow } from "@/lib/rows";
 import { heatmapStatus } from "@/lib/heat";
 import { saleTag } from "@/lib/sale";
-import { listedThinLabel } from "@/lib/thin";
+import { listedThinLabel, showCollectingNote } from "@/lib/thin";
 import { collectingNote, coverageText, dayLabel, hourLabel, itemName, qualityColor, rhythmSentence, staleBanner, verdictLine } from "@/lib/text";
 
 export const dynamic = "force-dynamic";
@@ -57,7 +57,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
   }));
   const heat = heatmapStatus(house.weeksOfData, windows !== null);
   const coverage = coverageText(detail.hourly.map((h) => ({ t: h.t, has: h.market !== null || h.low !== null || h.qty !== null })), now.getTime());
-  const thin = row.verdict === "insufficient" || house.weeksOfData < CONFIG.rhythmMinWeeks;
+  const collecting = showCollectingNote(row, house.weeksOfData);
 
   return (
     <main className="page">
@@ -93,7 +93,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
       {sale && <p style={{ color: sale.tone === "warn" ? "var(--loss)" : "#6fdc8c" }}>{sale.title}</p>}
       <p>{rhythmSentence(windows)}</p>
       <p className="muted">Prices are listings, not completed sales. Times are EU server time.</p>
-      {thin && <p className="muted">{collectingNote(house.firstHour)}</p>}
+      {collecting && <p className="muted">{collectingNote(house.firstHour)}</p>}
 
       <h2>Price, hourly</h2>
       <p className="muted">{coverage}</p>

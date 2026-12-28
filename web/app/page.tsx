@@ -1,4 +1,3 @@
-import { isHouseStale } from "@tribal-market/core";
 import { getHouseInfo, getMovers } from "@tribal-market/core/db";
 import ItemTable from "@/components/ItemTable";
 import Search from "@/components/Search";
@@ -6,7 +5,7 @@ import SiteNav from "@/components/SiteNav";
 import Watchlist from "@/components/Watchlist";
 import { db, faction, houseId } from "@/lib/db";
 import { toRow } from "@/lib/rows";
-import { ageText, collectingNote, historyText, staleBanner } from "@/lib/text";
+import { ageText, historyText, noMoversText, staleBanner } from "@/lib/text";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +43,7 @@ export default async function Home() {
           {movers.length > 0 ? (
             <ItemTable rows={movers} />
           ) : (
-            <p className="muted">{isHouseStale(house.dataHour, now) ? "No movers while the data is out of date." : collectingNote(house.firstHour)}</p>
+            <p className="muted">{noMoversText(house, now)}</p>
           )}
         </section>
       </div>

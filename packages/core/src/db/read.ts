@@ -130,11 +130,24 @@ async function withVerdicts(db: Db, houseId: number, house: HouseInfo, now: Date
   return out;
 }
 
-/** Largest absolute percentage against the norm first; items without a verdict (thin, not listed, stale house) are left out. */
+/**
+ * Largest absolute percentage against the norm first. Left out: items without a verdict (thin, not listed, stale house),
+ * markets under CONFIG.moverMinUnits, moves under CONFIG.moverMinCopper (pennies make huge percentages) and known gear.
+ */
 export async function getMovers(db: Db, houseId: number, limit: number, now: Date = new Date()): Promise<ItemSummary[]> {
   const all = await withVerdicts(db, houseId, await getHouseInfo(db, houseId, now), now);
-  all.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct) || a.item.id - b.item.id);
-  return all.slice(0, limit).map((x) => x.item);
+  const deep = all.filter(
+    ({ item }) => (item.latestQty ?? 0) >= CONFIG.moverMinUnits && Math.abs(item.latestMarket! - item.median14!) >= CONFIG.moverMinCopper,
+  );
+  // Through to_jsonb so a database without the equippable column yields no gear, not an error.
+  const gearRows = await db.query<{ id: number }>(
+    "SELECT i.id FROM item i WHERE i.id = ANY($1::int[]) AND (to_jsonb(i)->>'equippable')::boolean",
+    [deep.map((x) => x.item.id)],
+  );
+  const gear = new Set(gearRows.rows.map((r) => r.id));
+  const movers = deep.filter((x) => !gear.has(x.item.id));
+  movers.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct) || a.item.id - b.item.id);
+  return movers.slice(0, limit).map((x) => x.item);
 }
 
 export async function getItemDetail(db: Db, houseId: number, id: number, now: Date): Promise<ItemDetail | null> {

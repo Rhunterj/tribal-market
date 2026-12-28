@@ -8,7 +8,7 @@ import type { ItemPoint } from "../src/types.js";
 const HOUSE = 1;
 const NOW = new Date("2026-12-21T12:00:00Z");
 const HOUR = 3600_000;
-const pt = (market: number, quantity = 10): ItemPoint => ({ market, low: market - 1, quantity, auctions: 1 });
+const pt = (market: number, quantity = 100): ItemPoint => ({ market, low: market - 1, quantity, auctions: 1 });
 
 /** Writes every hour from `from` (inclusive) up to NOW's hour (inclusive); `price(id, hoursBeforeNow)` returns undefined for a gap. */
 async function seedHours(db: Db, from: Date, ids: number[], price: (id: number, ago: number) => number | undefined) {
@@ -35,12 +35,12 @@ async function fixture(): Promise<Db> {
     { id: 2589, name: "Linen Cloth", quality: 1, icon: null },
     { id: 7000, name: "Holy_Water 100%", quality: 1, icon: null },
   ]);
-  // 100 (no item row): 6 days; 13468 spikes up in the last hours; 13463 dips; 2589 only 2 days; 7000 flat.
+  // 100 (no item row): 6 days; 13468 spikes up in the last hours; 13463 dips; 2589 only 2 days; 7000 barely moves.
   await seedHours(db, daysAgo(6), [100, 13468, 13463, 7000], (id, ago) => {
-    if (id === 13468) return ago < 6 ? 1500 : 1000; // +50%
-    if (id === 13463) return ago < 6 ? 800 : 1000; // -20%
-    if (id === 100) return ago < 6 ? 1100 : 1000; // +10%
-    return 500;
+    if (id === 13468) return ago < 6 ? 15000 : 10000; // +50%
+    if (id === 13463) return ago < 6 ? 8000 : 10000; // -20%
+    if (id === 100) return ago < 6 ? 11000 : 10000; // +10%
+    return ago < 6 ? 101000 : 100000; // 7000: +1%, all but flat, still a 10 s move
   });
   await seedHours(db, daysAgo(1), [2589], () => 300);
   await refreshState(db, HOUSE, NOW);
@@ -167,7 +167,7 @@ describe("getItemStates", () => {
   it("returns name null for an item without an item row", async () => {
     const db = await fixture();
     const [row] = await getItemStates(db, HOUSE, [100]);
-    expect(row).toMatchObject({ id: 100, name: null, quality: null, icon: null, latestMarket: 1100, daysOfData: 6 });
+    expect(row).toMatchObject({ id: 100, name: null, quality: null, icon: null, latestMarket: 11000, daysOfData: 6 });
     expect(row!.latestAt).toEqual(new Date("2026-12-21T12:00:00Z"));
   });
 
@@ -187,10 +187,10 @@ describe("getItemDetail", () => {
     expect(d.hourly[0]!.t).toBe(Date.UTC(2026, 10, 21, 12));
     expect(d.hourly.at(-1)!.t).toBe(Date.UTC(2026, 11, 21, 12));
     expect(d.hourly[0]).toEqual({ t: Date.UTC(2026, 10, 21, 12), market: null, low: null, qty: null });
-    expect(d.hourly.at(-1)).toEqual({ t: Date.UTC(2026, 11, 21, 12), market: 300, low: 299, qty: 10 });
+    expect(d.hourly.at(-1)).toEqual({ t: Date.UTC(2026, 11, 21, 12), market: 300, low: 299, qty: 100 });
     expect(d.hourly.filter((h) => h.market !== null)).toHaveLength(24 + 13);
     expect(d.daily.map((r) => r.day)).toEqual(["2026-12-20", "2026-12-21"]);
-    expect(d.daily[0]).toEqual({ day: "2026-12-20", low: 300, typical: 300, high: 300, avgQty: 10 });
+    expect(d.daily[0]).toEqual({ day: "2026-12-20", low: 300, typical: 300, high: 300, avgQty: 100 });
     expect(d.rhythm).toBeNull();
   });
 
@@ -215,10 +215,10 @@ describe("getAddonRows", () => {
     expect(house.hoursObserved14d).toBe(6 * 24 + 13);
     expect(rows.map((r) => r.id).sort((a, b) => a - b)).toEqual([100, 7000, 13463, 13468]);
     const lotus = rows.find((r) => r.id === 13468)!;
-    expect(lotus).toMatchObject({ market: 1500, best: null, worst: null });
-    expect(lotus.median).toBe(1000);
-    expect(lotus.nl).toBe(999); // the fixture's lowest buyout is market - 1
-    expect(rows.find((r) => r.id === 7000)!.nl).toBe(499);
+    expect(lotus).toMatchObject({ market: 15000, best: null, worst: null });
+    expect(lotus.median).toBe(10000);
+    expect(lotus.nl).toBe(9999); // the fixture's lowest buyout is market - 1
+    expect(rows.find((r) => r.id === 7000)!.nl).toBe(99999);
   });
 
   it("still works, with null nl, against an item_state table that lacks median_low14 (web deployed before the collector's first run)", async () => {
@@ -265,6 +265,16 @@ describe("getAddonRows", () => {
     expect(rows.map((r) => r.id).sort((a, b) => a - b)).toEqual([100, 7000, 13463, 13468]);
   });
 
+  it("leaves out a thin item, so the file carries no verdict for it, but keeps what only the movers list filters", async () => {
+    const db = await moverFixture([
+      { id: 901, qty: CONFIG.thinUnits - 1, latest: 20000 },
+      { id: 902, qty: CONFIG.thinUnits, latest: 20000 },
+      { id: 903, qty: 500, latest: 10999 },
+      { id: 905, qty: 500, latest: 20000, equippable: true },
+    ]);
+    expect((await getAddonRows(db, HOUSE, NOW)).rows.map((r) => r.id).sort((a, b) => a - b)).toEqual([902, 903, 905]);
+  });
+
   it("keeps items when the house is stale: the addon judges the file's age itself", async () => {
     const db = await fixture();
     const { rows } = await getAddonRows(db, HOUSE, new Date(NOW.getTime() + 3 * 24 * HOUR));
@@ -285,7 +295,60 @@ async function seedGone(db: Db) {
   await refreshState(db, HOUSE, NOW);
 }
 
+/** Six days at `base` (default 10000) then six hours at `latest`, each item with its own quantity; `equippable` undefined leaves it unknown. */
+async function moverFixture(items: { id: number; qty?: number; base?: number; latest: number; equippable?: boolean }[]): Promise<Db> {
+  const db = await pgliteDb();
+  await applySchema(db);
+  await upsertItems(db, items.map((i) => ({ id: i.id, name: `Item ${i.id}`, quality: 1, icon: null, equippable: i.equippable })));
+  const end = Math.floor(NOW.getTime() / HOUR) * HOUR;
+  for (let t = daysAgo(6).getTime(); t <= end; t += HOUR) {
+    const points = new Map(items.map((i) => [i.id, pt((end - t) / HOUR < 6 ? i.latest : (i.base ?? 10000), i.qty ?? 100)]));
+    await writeHour(db, { houseId: HOUSE, kind: "items", hour: new Date(t), lastModified: new Date(t), points });
+  }
+  await refreshState(db, HOUSE, NOW);
+  return db;
+}
+
 describe("getMovers", () => {
+  const moverIds = async (db: Db) => (await getMovers(db, HOUSE, 10, NOW)).map((m) => m.id);
+
+  it("needs at least moverMinUnits listed", async () => {
+    expect(CONFIG.moverMinUnits).toBe(50);
+    const db = await moverFixture([
+      { id: 901, qty: 49, latest: 30000 },
+      { id: 902, qty: 50, latest: 20000 },
+    ]);
+    expect(await moverIds(db)).toEqual([902]);
+  });
+
+  it("needs a move of at least moverMinCopper, up or down", async () => {
+    expect(CONFIG.moverMinCopper).toBe(1000);
+    const db = await moverFixture([
+      { id: 901, latest: 10999 },
+      { id: 902, latest: 11000 },
+      { id: 903, latest: 9001 },
+      { id: 904, latest: 9000 },
+      { id: 905, base: 1, latest: 408 }, // pennies: +40700%
+    ]);
+    expect(await moverIds(db)).toEqual([902, 904]);
+  });
+
+  it("leaves out gear, keeps items not known to be gear, and keeps the order among the rest", async () => {
+    const db = await moverFixture([
+      { id: 901, latest: 90000, equippable: true },
+      { id: 902, latest: 12000 },
+      { id: 903, latest: 15000, equippable: false },
+      { id: 904, latest: 8000 },
+    ]);
+    expect(await moverIds(db)).toEqual([903, 902, 904]);
+  });
+
+  it("still works against an item table without the equippable column", async () => {
+    const db = await moverFixture([{ id: 901, latest: 20000 }]);
+    await db.query("ALTER TABLE item DROP COLUMN equippable");
+    expect(await moverIds(db)).toEqual([901]);
+  });
+
   it("orders by absolute percentage against the norm, sufficient data only", async () => {
     const db = await fixture();
     const movers = await getMovers(db, HOUSE, 10, NOW);

@@ -10,7 +10,7 @@ const base: ItemSummary = {
   icon: null,
   latestMarket: 1200,
   latestLow: 1100,
-  latestQty: 3,
+  latestQty: 30,
   latestAt: LAST_HOUR,
   median14: 1000,
   daysOfData: 5,
@@ -28,6 +28,9 @@ describe("toRow", () => {
   });
   it("gives no percentage when data is insufficient", () => {
     expect(toRow({ ...base, daysOfData: 1 }, house, NOW)).toMatchObject({ verdict: "insufficient", pct: null });
+  });
+  it("gives no verdict or percentage for a thin market", () => {
+    expect(toRow({ ...base, latestQty: 3 }, house, NOW)).toMatchObject({ verdict: "insufficient", pct: null, latestQty: 3 });
   });
   it("gives no verdict or percentage for an item missing from the latest snapshot", () => {
     expect(toRow({ ...base, latestAt: new Date("2026-12-14T10:00:00Z") }, house, NOW)).toMatchObject({ verdict: "unlisted", pct: null });
