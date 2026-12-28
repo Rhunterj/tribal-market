@@ -117,6 +117,45 @@ describe("getCrafts", () => {
     expect(counted).toEqual(await getCrafts(db, HOUSE, [171], NOW));
   });
 
+  const gearOf = async (db: Db) => (await getCrafts(db, HOUSE, [171], NOW)).crafts.find((c) => c.name === "Profitable")!.gear;
+
+  it("marks gear only when the product's item row says it is equippable", async () => {
+    const db = await fixture(2);
+    expect(await gearOf(db)).toBe(false); // unknown
+    await upsertItems(db, [{ id: 2454, name: "Elixir", quality: 1, icon: null, equippable: false }]);
+    expect(await gearOf(db)).toBe(false);
+    await upsertItems(db, [{ id: 2454, name: "Elixir", quality: 1, icon: null, equippable: true }]);
+    expect(await gearOf(db)).toBe(true);
+  });
+
+  it("sorts profitable non-gear, then profitable gear, then recipes without a profit", async () => {
+    const db = await fixture(2);
+    const recipe = (id: number, name: string, craftedItemId: number, reagent: number) => ({ id, professionId: 171, professionName: "Alchemy", name, craftedItemId, craftedQuantity: 1, reagents: [{ itemId: reagent, quantity: 1 }] });
+    await saveRecipes(db, [recipe(3, "Cheap", 2449, 3371), recipe(4, "Armour", 2454, 3371), recipe(5, "Aaa unlisted", 9999, 3371)], [], NOW);
+    await upsertItems(db, [{ id: 2454, name: "Elixir", quality: 1, icon: null, equippable: true }]);
+    const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
+    // Armour and Profitable are gear (product 2454) and both earn more than Cheap, which is not.
+    expect(crafts.map((c) => [c.name, c.gear])).toEqual([["Cheap", false], ["Armour", true], ["Profitable", true], ["Aaa unlisted", false], ["Unpriceable", true]]);
+    expect(crafts[1]!.profit!).toBeGreaterThan(crafts[0]!.profit!);
+  });
+
+  it("works on a database without the equippable and median_low14 columns", async () => {
+    const db = await fixture(2);
+    await db.query("ALTER TABLE item DROP COLUMN equippable");
+    await db.query("ALTER TABLE item_state DROP COLUMN median_low14");
+    const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
+    expect(crafts.map((c) => c.name)).toEqual(["Profitable", "Unpriceable"]);
+    expect(crafts.map((c) => c.gear)).toEqual([false, false]);
+    expect(crafts[0]!.salePrice).toBe("current");
+  });
+
+  it("caps the sale value at the stored 14-day median", async () => {
+    const db = await fixture(2);
+    await db.query("UPDATE item_state SET median_low14 = 500 WHERE item_id = 2454");
+    const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
+    expect([crafts[0]!.saleValue, crafts[0]!.salePrice]).toEqual([475, "typical"]);
+  });
+
   it("gives no profit for a stale house", async () => {
     const db = await fixture(2);
     const { crafts } = await getCrafts(db, HOUSE, [171], new Date(NOW.getTime() + 100 * HOUR));

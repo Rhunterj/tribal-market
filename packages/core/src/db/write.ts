@@ -192,17 +192,18 @@ export async function prune(db: Db, now: Date, retentionDays: number = CONFIG.ho
 
 export async function upsertItems(
   db: Db,
-  items: { id: number; name: string; quality: number; icon: string | null; vendorPrice?: number | null }[],
+  items: { id: number; name: string; quality: number; icon: string | null; vendorPrice?: number | null; equippable?: boolean | null }[],
 ): Promise<void> {
   if (items.length === 0) return;
   const ids = items.map((i) => i.id);
   await db.tx(async (tx) => {
     await tx.query(
-      `INSERT INTO item (id, name, quality, icon, vendor_price)
-       SELECT * FROM unnest($1::int[], $2::text[], $3::smallint[], $4::text[], $5::int[])
+      `INSERT INTO item (id, name, quality, icon, vendor_price, equippable)
+       SELECT * FROM unnest($1::int[], $2::text[], $3::smallint[], $4::text[], $5::int[], $6::boolean[])
        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, quality = EXCLUDED.quality, icon = EXCLUDED.icon,
-         vendor_price = COALESCE(EXCLUDED.vendor_price, item.vendor_price)`,
-      [ids, items.map((i) => i.name), items.map((i) => i.quality), items.map((i) => i.icon), items.map((i) => i.vendorPrice ?? null)],
+         vendor_price = COALESCE(EXCLUDED.vendor_price, item.vendor_price),
+         equippable = COALESCE(EXCLUDED.equippable, item.equippable)`,
+      [ids, items.map((i) => i.name), items.map((i) => i.quality), items.map((i) => i.icon), items.map((i) => i.vendorPrice ?? null), items.map((i) => i.equippable ?? null)],
     );
     await tx.query("DELETE FROM item_name_miss WHERE id = ANY($1::int[])", [ids]);
   });
@@ -220,7 +221,8 @@ export async function recordNameMisses(db: Db, ids: number[], now: Date): Promis
 
 /**
  * Ids worth naming: tracked in item_state or used by a recipe (product or reagent) with no item row yet and no name miss
- * in the last 7 days, plus vendor-sold reagents whose item row still lacks a vendor price.
+ * in the last 7 days, plus vendor-sold reagents whose item row still lacks a vendor price, plus crafted products whose item row does not say
+ * whether it is equippable (and has no recent miss).
  */
 export async function unknownItemIds(db: Db, limit: number, now: Date = new Date()): Promise<number[]> {
   const { rows } = await db.query<{ item_id: number }>(
@@ -233,6 +235,9 @@ export async function unknownItemIds(db: Db, limit: number, now: Date = new Date
         AND NOT EXISTS (SELECT 1 FROM item_name_miss m WHERE m.id = c.item_id AND m.checked_at > $2::timestamptz - make_interval(days => $3::int))
       UNION
      SELECT i.id FROM item i WHERE i.id = ANY($4::int[]) AND i.vendor_price IS NULL
+      UNION
+     SELECT i.id FROM item i WHERE i.equippable IS NULL AND i.id IN (SELECT crafted_item_id FROM recipe)
+        AND NOT EXISTS (SELECT 1 FROM item_name_miss m WHERE m.id = i.id AND m.checked_at > $2::timestamptz - make_interval(days => $3::int))
       ORDER BY 1 LIMIT $1`,
     [limit, now.toISOString(), MISS_RETRY_DAYS, [...VENDOR_ITEM_IDS]],
   );

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { applySchema, pendingRecipes, queueRecipes, recipeSyncDue, saveRecipes, unknownItemIds, upsertItems, type Db, type RecipeRef, type RecipeRow } from "../src/db/index.js";
+import { applySchema, pendingRecipes, queueRecipes, recipeSyncDue, recordNameMisses, saveRecipes, unknownItemIds, upsertItems, type Db, type RecipeRef, type RecipeRow } from "../src/db/index.js";
 import { pgliteDb } from "../src/testing.js";
 
 const NOW = new Date("2026-12-22T10:00:00Z");
@@ -61,5 +61,36 @@ describe("recipe storage", () => {
     expect(await unknownItemIds(db, 50, NOW)).toEqual([2449, 2454]);
     await upsertItems(db, [{ id: 3371, name: "Empty Vial", quality: 1, icon: null }]); // null does not erase
     expect((await db.query("SELECT vendor_price FROM item WHERE id = 3371")).rows[0]).toEqual({ vendor_price: 20 });
+  });
+
+  const elixir = { id: 2454, name: "Elixir", quality: 1, icon: null };
+
+  it("upsertItems stores equippable, and a later call without it keeps the value", async () => {
+    const stored = async () => (await db.query<{ equippable: boolean | null }>("SELECT equippable FROM item WHERE id = 2454")).rows[0]!.equippable;
+    await upsertItems(db, [elixir]);
+    expect(await stored()).toBeNull();
+    await upsertItems(db, [{ ...elixir, equippable: false }]);
+    expect(await stored()).toBe(false);
+    await upsertItems(db, [elixir]);
+    await upsertItems(db, [{ ...elixir, equippable: null }]);
+    expect(await stored()).toBe(false);
+    await upsertItems(db, [{ ...elixir, equippable: true }]);
+    expect(await stored()).toBe(true);
+  });
+
+  it("unknownItemIds returns crafted products with unknown equippable until it is set or missed", async () => {
+    await saveRecipes(db, [row(1)], [], NOW);
+    await upsertItems(db, [
+      elixir,
+      { id: 2449, name: "Earthroot", quality: 1, icon: null }, // a reagent only
+      { id: 3371, name: "Empty Vial", quality: 1, icon: null, vendorPrice: 20 },
+      { id: 4000, name: "Unrelated", quality: 1, icon: null },
+    ]);
+    expect(await unknownItemIds(db, 50, NOW)).toEqual([2454]);
+    await recordNameMisses(db, [2454], NOW);
+    expect(await unknownItemIds(db, 50, NOW)).toEqual([]);
+    expect(await unknownItemIds(db, 50, new Date(NOW.getTime() + 8 * 86400_000))).toEqual([2454]);
+    await upsertItems(db, [{ ...elixir, equippable: false }]);
+    expect(await unknownItemIds(db, 50, NOW)).toEqual([]);
   });
 });

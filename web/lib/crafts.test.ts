@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Craft } from "@tribal-market/core";
-import { groupByProfession, parseProfessionIds, profitText, reasonText, timingText, visibleCrafts } from "./crafts";
+import { gearTag, groupByProfession, LISTING_NOTE, parseProfessionIds, profitText, reasonText, salePriceNote, timingText, visibleCrafts } from "./crafts";
 
 describe("timingText", () => {
   it("labels a block as day and hours", () => {
@@ -45,6 +45,8 @@ const craft = (recipeId: number, professionId: number, productId: number, profit
   saleValue: null,
   profit,
   marginPct: null,
+  salePrice: null,
+  gear: false,
   reason: null,
   sell: { missing: "history" },
   buy: { missing: "history" },
@@ -85,4 +87,23 @@ describe("profitText", () => {
     expect(profitText(craft(1, 1, 1, -1200))).toBe("-12s");
   });
   it("is empty without a profit", () => expect(profitText(craft(1, 1, 1, null))).toBe(""));
+});
+
+describe("gearTag", () => {
+  it("tags only gear", () => {
+    expect(gearTag({ ...craft(1, 1, 1), gear: true })).toEqual({ text: "Asking price", title: "Gear is listed at prices that often do not sell" });
+    expect(gearTag(craft(1, 1, 1))).toBeNull();
+  });
+});
+
+describe("salePriceNote", () => {
+  it("notes only a sale value taken from the typical price", () => {
+    expect(salePriceNote({ ...craft(1, 1, 1), salePrice: "typical" })).toEqual({ text: "14-day typical", title: "The current lowest listing is above this item's usual price" });
+    expect(salePriceNote({ ...craft(1, 1, 1), salePrice: "current" })).toBeNull();
+    expect(salePriceNote(craft(1, 1, 1))).toBeNull();
+  });
+});
+
+describe("LISTING_NOTE", () => {
+  it("says profit comes from listings", () => expect(LISTING_NOTE).toBe("Profit uses listing prices, not sales. Gear and unusual prices are marked."));
 });

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applySchema, type Db } from "@tribal-market/core/db";
+import { applySchema, upsertItems, type Db } from "@tribal-market/core/db";
 import { pgliteDb } from "@tribal-market/core/testing";
 import type { RecipeRef } from "@tribal-market/core/db";
 import type { Api } from "../src/blizzard.js";
@@ -36,7 +36,7 @@ function fakeApi(
       if (ifModifiedSince && ifModifiedSince >= lastModified) return { status: "unchanged" };
       return { status: "ok", lastModified, body: bodies[kind] };
     },
-    fetchItem: opts.item ?? (async (id) => ({ id, name: `Item ${id}`, quality: 2, icon: null, vendorPrice: null })),
+    fetchItem: opts.item ?? (async (id) => ({ id, name: `Item ${id}`, quality: 2, icon: null, vendorPrice: null, equippable: false })),
     fetchRecipeIndex: opts.recipeIndex ?? (async () => recipeRefs(1, 2)),
     fetchRecipe: opts.recipe ?? (async (id) => recipeFor(id)),
   };
@@ -141,7 +141,7 @@ describe("collectOnce", () => {
       peak = Math.max(peak, active);
       await new Promise((r) => setTimeout(r, 5));
       active--;
-      return { id, name: `Item ${id}`, quality: 1, icon: null, vendorPrice: null };
+      return { id, name: `Item ${id}`, quality: 1, icon: null, vendorPrice: null, equippable: false };
     };
     await collectOnce(db, fakeApi({ item }), { houseId: HOUSE, now: NOW });
     expect(peak).toBe(10);
@@ -151,7 +151,7 @@ describe("collectOnce", () => {
     const requested: number[] = [];
     const item: Api["fetchItem"] = async (id) => {
       requested.push(id);
-      return id === requested[0] ? null : { id, name: `Item ${id}`, quality: 1, icon: null, vendorPrice: null };
+      return id === requested[0] ? null : { id, name: `Item ${id}`, quality: 1, icon: null, vendorPrice: null, equippable: false };
     };
     await collectOnce(db, fakeApi({ item }), { houseId: HOUSE, now: NOW });
     const missed = requested[0]!;
@@ -259,10 +259,34 @@ describe("recipe stage", () => {
   });
 
   it("stores the vendorPrice that fetchItem returns", async () => {
-    const item: Api["fetchItem"] = async (id) => ({ id, name: `Item ${id}`, quality: 2, icon: null, vendorPrice: 77 });
+    const item: Api["fetchItem"] = async (id) => ({ id, name: `Item ${id}`, quality: 2, icon: null, vendorPrice: 77, equippable: false });
     await collectOnce(db, fakeApi({ item }), { houseId: HOUSE, now: NOW });
     const { rows } = await db.query<{ vendor_price: number }>("SELECT vendor_price FROM item WHERE vendor_price IS NOT NULL LIMIT 1");
     expect(rows[0]!.vendor_price).toBe(77);
+  });
+
+  const product = { id: 90001, name: "Product", quality: 1, icon: null };
+
+  it("fills equippable for a named product that does not have it yet", async () => {
+    await upsertItems(db, [product]);
+    const item: Api["fetchItem"] = async (id) => ({ id, name: `Item ${id}`, quality: 1, icon: null, vendorPrice: null, equippable: true });
+    await collectOnce(db, fakeApi({ item }), { houseId: HOUSE, now: NOW });
+    expect((await db.query("SELECT equippable FROM item WHERE id = 90001")).rows[0]).toEqual({ equippable: true });
+  });
+
+  it("records a miss for a named product whose fetch returns null, and does not request it again", async () => {
+    await upsertItems(db, [product]);
+    const requested: number[] = [];
+    const item: Api["fetchItem"] = async (id) => {
+      requested.push(id);
+      return id === 90001 ? null : { id, name: `Item ${id}`, quality: 1, icon: null, vendorPrice: null, equippable: false };
+    };
+    await collectOnce(db, fakeApi({ item }), { houseId: HOUSE, now: NOW });
+    expect(requested).toContain(90001);
+    expect((await db.query("SELECT id FROM item_name_miss")).rows).toEqual([{ id: 90001 }]);
+    requested.length = 0;
+    await collectOnce(db, fakeApi({ item }), { houseId: HOUSE, now: new Date("2026-12-22T11:20:00Z") });
+    expect(requested).not.toContain(90001);
   });
 
   it("fetches at most 500 recipes per run, 10 at a time", async () => {

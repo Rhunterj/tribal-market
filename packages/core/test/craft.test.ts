@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ingredientPrice, priceCraft, type CraftItemState, type Timing } from "../src/craft.js";
 
 const NOW = new Date("2026-12-22T10:00:00Z");
-const base = { quality: 1, latestMarket: null, latestLow: null, latestAt: null, vendorPrice: null };
+const base = { quality: 1, latestMarket: null, latestLow: null, latestAt: null, vendorPrice: null, medianLow: null };
 const product: CraftItemState = { ...base, id: 2454, name: "Elixir", latestLow: 1000, latestMarket: 1100, latestAt: NOW };
 const earthroot: CraftItemState = { ...base, id: 2449, name: "Earthroot", latestMarket: 300, latestLow: 290, latestAt: NOW };
 const silverleaf: CraftItemState = { ...base, id: 765, name: "Silverleaf", latestMarket: 100, latestLow: 95, latestAt: NOW };
@@ -85,6 +85,41 @@ describe("priceCraft", () => {
       const c = priceCraft(input({ items: [{ ...product, latestLow }, earthroot, silverleaf, vial] }));
       expect([c.saleValue, c.profit, c.marginPct, c.reason]).toEqual([null, null, null, { kind: "product-unlisted" }]);
     }
+  });
+
+  const withProduct = (over: Partial<CraftItemState>) => [{ ...product, ...over }, earthroot, silverleaf, vial];
+
+  it("sells at the 14-day typical price when it is below the current lowest", () => {
+    const c = priceCraft(input({ items: withProduct({ medianLow: 600 }) }));
+    expect([c.saleValue, c.profit, c.marginPct, c.salePrice]).toEqual([570, 150, 36, "typical"]);
+  });
+
+  it("sells at the current lowest when the typical price is higher, equal, null, 0 or absent", () => {
+    for (const medianLow of [2000, 1000, null, 0]) {
+      const c = priceCraft(input({ items: withProduct({ medianLow }) }));
+      expect([c.saleValue, c.salePrice]).toEqual([950, "current"]);
+    }
+    const { medianLow: _omit, ...absent } = product;
+    const c = priceCraft(input({ items: [absent as CraftItemState, earthroot, silverleaf, vial] }));
+    expect([c.saleValue, c.salePrice]).toEqual([950, "current"]);
+  });
+
+  it("has no sale price without a sale value", () => {
+    const unlisted = priceCraft(input({ items: withProduct({ latestAt: null, medianLow: 600 }) }));
+    expect([unlisted.saleValue, unlisted.salePrice]).toEqual([null, null]);
+    const stale = priceCraft(input({ items: withProduct({ medianLow: 600 }), stale: true }));
+    expect([stale.saleValue, stale.salePrice]).toEqual([null, null]);
+  });
+
+  it("keeps the capped sale value an integer with a fractional crafted quantity", () => {
+    const c = priceCraft(input({ items: withProduct({ medianLow: 333 }), recipe: { craftedQuantity: 2.5 } }));
+    expect([c.saleValue, c.salePrice]).toEqual([790, "typical"]);
+  });
+
+  it("does not cap ingredient prices by their own typical price", () => {
+    const c = priceCraft(input({ items: [product, { ...earthroot, medianLow: 10 }, { ...silverleaf, medianLow: 10 }, vial] }));
+    expect(c.ingredients.map((i) => i.unitPrice)).toEqual([300, 100, 20]);
+    expect([c.cost, c.salePrice]).toEqual([420, "current"]);
   });
 
   it("shows nothing when the house is stale", () => {

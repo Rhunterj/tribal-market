@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import type { Craft } from "@tribal-market/core";
-import { groupByProfession, profitText, reasonText, timingText, visibleCrafts } from "@/lib/crafts";
+import { gearTag, groupByProfession, LISTING_NOTE, profitText, reasonText, salePriceNote, timingText, visibleCrafts } from "@/lib/crafts";
 import { formatMoney, formatPct } from "@/lib/format";
 import { applyRecipeCode, knownSet, parseRecipeCode, readKnown, readProfessions, toggleKnown, writeKnown, writeProfessions, type Known } from "@/lib/known";
 import { itemName, qualityColor } from "@/lib/text";
@@ -136,6 +136,8 @@ export default function Crafts({ professions }: { professions: Profession[] }) {
       )}
       {loading && !failed && <p className="muted">Loading…</p>}
 
+      {!failed && groups.length > 0 && <p className={`muted ${styles.listingNote}`}>{LISTING_NOTE}</p>}
+
       {!failed &&
         groups.map(({ profession, crafts: all }) => {
           const rows = visibleCrafts(all, knownIds, onlyKnown);
@@ -176,6 +178,8 @@ export default function Crafts({ professions }: { professions: Profession[] }) {
 function RecipeRows({ craft: c, known, dim, expanded, onExpand, onKnown }: { craft: Craft; known: boolean; dim: boolean; expanded: boolean; onExpand: () => void; onKnown: (on: boolean) => void }) {
   const loss = c.profit !== null && c.profit < 0;
   const name = c.name;
+  const tag = gearTag(c);
+  const note = salePriceNote(c);
   const detailId = `recipe-${c.recipeId}-ingredients`;
   return (
     <>
@@ -189,6 +193,11 @@ function RecipeRows({ craft: c, known, dim, expanded, onExpand, onKnown }: { cra
               {name}
               {c.craftedQuantity > 1 ? ` ×${c.craftedQuantity}` : ""}
             </Link>
+            {tag && (
+              <span className={`muted ${styles.tag}`} title={tag.title}>
+                {tag.text}
+              </span>
+            )}
             <button type="button" className={styles.known} aria-pressed={known} onClick={() => onKnown(!known)}>
               {known ? "Known" : "Mark as known"}
             </button>
@@ -201,7 +210,14 @@ function RecipeRows({ craft: c, known, dim, expanded, onExpand, onKnown }: { cra
         ) : (
           <>
             <td className={styles.num}>{money(c.cost)}</td>
-            <td className={styles.num}>{money(c.saleValue)}</td>
+            <td className={styles.num}>
+              {money(c.saleValue)}
+              {note && (
+                <span className={`muted ${styles.priceNote}`} title={note.title}>
+                  {note.text}
+                </span>
+              )}
+            </td>
             <td className={`${styles.num} ${loss ? styles.loss : ""}`}>{profitText(c) || "—"}</td>
             <td className={`${styles.num} ${loss ? styles.loss : ""}`}>{c.marginPct === null ? "—" : formatPct(c.marginPct / 100)}</td>
           </>

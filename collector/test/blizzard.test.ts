@@ -166,7 +166,7 @@ describe("fetchItem", () => {
   it("fetches from the static namespace and maps quality", async () => {
     const s = stub([item("EPIC")]);
     const api = await createApi(env, s.fetchImpl);
-    expect(await api.fetchItem(7)).toEqual({ id: 7, name: "Thing", quality: 4, icon: null, vendorPrice: null });
+    expect(await api.fetchItem(7)).toEqual({ id: 7, name: "Thing", quality: 4, icon: null, vendorPrice: null, equippable: false });
     expect(s.apiCalls()[0]!.url).toBe("https://eu.api.blizzard.com/data/wow/item/7?namespace=static-forever-eu&locale=en_GB");
   });
 
@@ -186,7 +186,7 @@ describe("fetchItem", () => {
   it("falls back to classic1x when forever has no record", async () => {
     const s = stub([status(404), ok({ id: 7, name: "Destiny", quality: { type: "EPIC" } }, null)]);
     const api = await createApi(env, s.fetchImpl);
-    expect(await api.fetchItem(7)).toEqual({ id: 7, name: "Destiny", quality: 4, icon: null, vendorPrice: null });
+    expect(await api.fetchItem(7)).toEqual({ id: 7, name: "Destiny", quality: 4, icon: null, vendorPrice: null, equippable: false });
     expect(s.apiCalls()[1]!.url).toBe("https://eu.api.blizzard.com/data/wow/item/7?namespace=static-classic1x-eu&locale=en_GB");
   });
 
@@ -249,6 +249,19 @@ describe("fetchItem vendor price per stack", () => {
     const s = stub([ok({ id: 7, name: "Thing", ...extra }, null)]);
     const api = await createApi(env, s.fetchImpl);
     expect((await api.fetchItem(7))?.vendorPrice).toBe(expected);
+  });
+});
+
+describe("fetchItem equippable", () => {
+  it.each([
+    ["WRIST", { inventory_type: { type: "WRIST", name: "Wrist" } }, true],
+    ["NON_EQUIP", { inventory_type: { type: "NON_EQUIP", name: "Non-equippable" } }, false],
+    ["an empty type", { inventory_type: { type: "" } }, false],
+    ["no inventory_type", {}, false],
+  ])("%s", async (_name, extra, expected) => {
+    const s = stub([ok({ id: 7, name: "Thing", ...extra }, null)]);
+    const api = await createApi(env, s.fetchImpl);
+    expect((await api.fetchItem(7))?.equippable).toBe(expected);
   });
 });
 

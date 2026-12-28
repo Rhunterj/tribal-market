@@ -69,6 +69,8 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   "ALTER TABLE item_state ADD COLUMN IF NOT EXISTS median_low14 int",
   // Crafts: recipes, their reagents, the sync work queue and the last completed pass. Vendor price is integer copper.
   "ALTER TABLE item ADD COLUMN IF NOT EXISTS vendor_price int",
+  // Whether the item can be worn; NULL until the collector has asked Blizzard.
+  "ALTER TABLE item ADD COLUMN IF NOT EXISTS equippable boolean",
   `CREATE TABLE IF NOT EXISTS recipe (
      id int PRIMARY KEY,
      profession_id int NOT NULL,

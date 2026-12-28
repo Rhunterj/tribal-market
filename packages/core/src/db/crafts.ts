@@ -12,7 +12,7 @@ export async function listProfessions(db: Db): Promise<{ id: number; name: strin
 }
 
 type RecipeRow = { id: number; profession_id: number; name: string; crafted_item_id: number; crafted_quantity: number; reagents: { itemId: number; quantity: number }[] };
-type ItemRow = { id: number; name: string | null; quality: number | null; vendor_price: number | null; latest_market: number | null; latest_low: number | null; latest_at: Date | null };
+type ItemRow = { id: number; name: string | null; quality: number | null; vendor_price: number | null; equippable: boolean | null; median_low14: number | null; latest_market: number | null; latest_low: number | null; latest_at: Date | null };
 
 const ITEM_IDS_OF_RECIPES = `SELECT crafted_item_id AS id FROM recipe WHERE id = ANY($1::int[])
   UNION SELECT item_id FROM recipe_reagent WHERE recipe_id = ANY($1::int[])`;
@@ -38,7 +38,8 @@ export async function getCrafts(db: Db, houseId: number, professionIds: number[]
   const [itemRows, rhythmRows] = await Promise.all([
     db.query<ItemRow>(
       `WITH ids AS (${ITEM_IDS_OF_RECIPES})
-       SELECT ids.id, i.name, i.quality, i.vendor_price, s.latest_market, s.latest_low, s.latest_at
+       SELECT ids.id, i.name, i.quality, i.vendor_price, s.latest_market, s.latest_low, s.latest_at,
+              (to_jsonb(i)->>'equippable')::boolean AS equippable, (to_jsonb(s)->>'median_low14')::int AS median_low14
          FROM ids
          LEFT JOIN item i ON i.id = ids.id
          LEFT JOIN item_state s ON s.item_id = ids.id AND s.house_id = $2`,
@@ -53,7 +54,7 @@ export async function getCrafts(db: Db, houseId: number, professionIds: number[]
   const items = new Map<number, CraftItemState>(
     itemRows.rows.map((r) => [
       r.id,
-      { id: r.id, name: r.name, quality: r.quality, latestMarket: r.latest_market, latestLow: r.latest_low, latestAt: r.latest_at, vendorPrice: r.vendor_price },
+      { id: r.id, name: r.name, quality: r.quality, latestMarket: r.latest_market, latestLow: r.latest_low, latestAt: r.latest_at, vendorPrice: r.vendor_price, medianLow: r.median_low14 },
     ]),
   );
 
@@ -65,6 +66,7 @@ export async function getCrafts(db: Db, houseId: number, professionIds: number[]
   }
   for (const id of itemIds) if (!timings.has(id)) timings.set(id, { best: missing, worst: missing });
 
+  const gear = new Set(itemRows.rows.filter((r) => r.equippable === true).map((r) => r.id));
   const stale = isHouseStale(house.dataHour, now);
   const crafts = recipes.map((r) =>
     priceCraft({
@@ -73,11 +75,11 @@ export async function getCrafts(db: Db, houseId: number, professionIds: number[]
       timings,
       listedAnchor: house.stateHour,
       stale,
+      gear: gear.has(r.crafted_item_id),
     }),
   );
-  crafts.sort((a, b) => {
-    if (a.profit === null || b.profit === null) return a.profit === b.profit ? a.name.localeCompare(b.name) : a.profit === null ? 1 : -1;
-    return b.profit - a.profit || a.name.localeCompare(b.name);
-  });
+  // Profitable non-gear first, then profitable gear (its listings often do not sell), then recipes without a profit.
+  const tier = (c: Craft) => (c.profit === null ? 2 : c.gear ? 1 : 0);
+  crafts.sort((a, b) => tier(a) - tier(b) || (b.profit ?? 0) - (a.profit ?? 0) || a.name.localeCompare(b.name));
   return { crafts, house };
 }

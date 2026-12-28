@@ -1,6 +1,6 @@
 import type { Kind, RecipeRef, RecipeRow } from "@tribal-market/core/db";
 
-export type Item = { id: number; name: string; quality: number; icon: string | null; vendorPrice: number | null };
+export type Item = { id: number; name: string; quality: number; icon: string | null; vendorPrice: number | null; equippable: boolean };
 
 export type Api = {
   fetchSnapshot(
@@ -98,12 +98,14 @@ export async function createApi(env: ApiEnv, fetchImpl: typeof fetch = fetch): P
         );
         if (res.status === 404) continue;
         if (!res.ok) throw new Error(`Blizzard item ${id} request failed: HTTP ${res.status}`);
-        const body = (await res.json()) as { name?: unknown; quality?: { type?: unknown }; purchase_price?: unknown; purchase_quantity?: unknown };
+        const body = (await res.json()) as { name?: unknown; quality?: { type?: unknown }; purchase_price?: unknown; purchase_quantity?: unknown; inventory_type?: { type?: unknown } };
         const price = body.purchase_price;
         const stack = isId(body.purchase_quantity) ? body.purchase_quantity : 1;
         if (typeof body.name !== "string" || body.name === "") continue;
         const type = body.quality?.type;
-        return { id, name: body.name, quality: (typeof type === "string" ? QUALITY[type] : undefined) ?? 1, icon: null, vendorPrice: Number.isInteger(price) && (price as number) >= 0 ? Math.ceil((price as number) / stack) : null };
+        const slot = body.inventory_type?.type;
+        const equippable = typeof slot === "string" && slot !== "" && slot !== "NON_EQUIP";
+        return { id, name: body.name, quality: (typeof type === "string" ? QUALITY[type] : undefined) ?? 1, icon: null, vendorPrice: Number.isInteger(price) && (price as number) >= 0 ? Math.ceil((price as number) / stack) : null, equippable };
       }
       return null;
     },
