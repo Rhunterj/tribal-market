@@ -1,6 +1,6 @@
 import { CONFIG } from "../config.js";
 import { priceCraft, type Craft, type CraftItemState, type Timing } from "../craft.js";
-import { saleSignal } from "../sale-signal.js";
+import { saleSignal, type SaleStats } from "../sale-signal.js";
 import { isHouseStale, rhythmWindows } from "../verdict.js";
 import type { Db } from "./db.js";
 import { getHouseInfo, type HouseInfo } from "./read.js";
@@ -52,7 +52,11 @@ export async function getCrafts(db: Db, houseId: number, professionIds: number[]
       [recipeIds, houseId],
     ),
     // Its own query: it alone has to survive a database without sale_daily.
-    getSaleStats(db, houseId, [...new Set(recipes.map((r) => r.crafted_item_id))], now),
+    // Sale tags are an extra: a failure here costs the tags, not the page.
+    getSaleStats(db, houseId, [...new Set(recipes.map((r) => r.crafted_item_id))], now).catch((err: unknown) => {
+      console.error("sale stats failed (ignored):", err instanceof Error ? err.message : err);
+      return new Map<number, SaleStats>();
+    }),
   ]);
 
   const items = new Map<number, CraftItemState>(

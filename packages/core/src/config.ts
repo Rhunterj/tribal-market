@@ -18,5 +18,6 @@ export const CONFIG = {
   salesRetentionDays: 90,
   salesWindowDays: 7,
   deadStockMinUnits: 10,
+  deadStockMinDays: 2,
   deadStockEarlyShare: 0.1,
 } as const;

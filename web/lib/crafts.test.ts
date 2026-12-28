@@ -126,7 +126,7 @@ describe("craftTag", () => {
   const dead = { sale: { kind: "dead", ranOut: 34 } } as const;
 
   it("puts Rarely sells first", () => {
-    expect(craftTag({ ...base, ...gear, ...thin, ...dead })).toEqual({ tone: "warn", text: "Rarely sells", title: "34 listed units ran out unsold in the last 7 days" });
+    expect(craftTag({ ...base, ...gear, ...thin, ...dead })).toEqual({ tone: "warn", text: "Rarely sells", title: "34 listed units ran out, probably unsold, in the last 7 days" });
   });
   it("puts Sells above the gear tag", () => {
     expect(craftTag({ ...base, ...gear, ...thin, ...sells })).toEqual({ tone: "good", text: "Sells", title: "At least 1,200 sold in the last 7 days, about 41s each" });

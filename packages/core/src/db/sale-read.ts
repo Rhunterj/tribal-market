@@ -12,7 +12,8 @@ export async function getSaleStats(db: Db, houseId: number, itemIds: number[], n
     // float8 so both drivers hand back numbers (a bigint or numeric sum arrives as a string in node-postgres).
     const { rows } = await db.query<SaleStats & { item_id: number }>(
       `SELECT item_id, SUM(sold_units)::float8 AS "soldUnits", SUM(sold_value)::float8 AS "soldValue",
-              SUM(left_early)::float8 AS "leftEarly", SUM(ran_out)::float8 AS "ranOut"
+              SUM(left_early)::float8 AS "leftEarly", SUM(ran_out)::float8 AS "ranOut",
+              (COUNT(*) FILTER (WHERE ran_out > 0))::int AS "ranOutDays"
          FROM sale_daily
         WHERE house_id = $1 AND item_id = ANY($2::int[]) AND day > $3::date - $4::int
         GROUP BY item_id`,

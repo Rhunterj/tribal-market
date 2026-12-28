@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { saleSignal, type SaleStats } from "../src/index.js";
 
-const stats = (over: Partial<SaleStats> = {}): SaleStats => ({ soldUnits: 0, soldValue: 0, leftEarly: 0, ranOut: 0, ...over });
+const stats = (over: Partial<SaleStats> = {}): SaleStats => ({ soldUnits: 0, soldValue: 0, leftEarly: 0, ranOut: 0, ranOutDays: 2, ...over });
 
 describe("saleSignal", () => {
   it("is sells with a floored average price once anything was sold", () => {
@@ -15,6 +15,9 @@ describe("saleSignal", () => {
   });
   it("is nothing when more than 10% left early", () => {
     expect(saleSignal(stats({ ranOut: 8, leftEarly: 2 }))).toBeNull();
+  });
+  it("is nothing when listings ran out on one day only", () => {
+    expect(saleSignal(stats({ ranOut: 40, ranOutDays: 1 }))).toBeNull();
   });
   it("is nothing under 10 units", () => {
     expect(saleSignal(stats({ ranOut: 9 }))).toBeNull();

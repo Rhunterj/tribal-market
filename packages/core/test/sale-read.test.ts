@@ -25,8 +25,8 @@ describe("getSaleStats", () => {
     await add(3, HOUSE, "2026-12-27", [1, 1, 1, 1]); // not asked for
     const stats = await getSaleStats(db, HOUSE, [1, 2, 4], NOW);
     expect([...stats.keys()].sort()).toEqual([1, 2]);
-    expect(stats.get(1)).toStrictEqual({ soldUnits: 7, soldValue: 300, leftEarly: 3, ranOut: 7 });
-    expect(stats.get(2)).toStrictEqual({ soldUnits: 0, soldValue: 0, leftEarly: 0, ranOut: 12 });
+    expect(stats.get(1)).toStrictEqual({ soldUnits: 7, soldValue: 300, leftEarly: 3, ranOut: 7, ranOutDays: 2 });
+    expect(stats.get(2)).toStrictEqual({ soldUnits: 0, soldValue: 0, leftEarly: 0, ranOut: 12, ranOutDays: 1 });
   });
   it("is empty for no items", async () => {
     expect((await getSaleStats(db, HOUSE, [], NOW)).size).toBe(0);

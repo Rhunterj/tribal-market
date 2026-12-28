@@ -201,9 +201,24 @@ describe("getCrafts", () => {
     const db = await fixture(2);
     await saveRecipes(db, [cheap], [], NOW);
     await sold(db, 2454, 0, 0, 30);
+    await db.query("INSERT INTO sale_daily (item_id, house_id, day, sold_units, sold_value, left_early, ran_out) VALUES (2454, $1, '2026-12-19', 0, 0, 0, 5)", [HOUSE]);
     const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
     expect(crafts.map((c) => [c.name, c.gear, c.thin, c.sale?.kind ?? null])).toEqual([["Cheap", false, false, null], ["Profitable", false, false, "dead"], ["Unpriceable", false, false, "dead"]]);
     expect(crafts[1]!.profit!).toBeGreaterThan(crafts[0]!.profit!);
+  });
+
+  it("does not call a recipe dead when listings ran out on one day only", async () => {
+    const db = await fixture(2);
+    await sold(db, 2454, 0, 0, 30);
+    const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
+    expect(crafts.map((c) => c.sale)).toEqual([null, null]);
+  });
+
+  it("keeps the recipes when the sale lookup fails", async () => {
+    const db = await fixture(2);
+    await db.query("ALTER TABLE sale_daily DROP COLUMN ran_out");
+    const { crafts } = await getCrafts(db, HOUSE, [171], NOW);
+    expect(crafts.map((c) => [c.name, c.sale])).toEqual([["Profitable", null], ["Unpriceable", null]]);
   });
 
   it("works before the collector has created sale_daily", async () => {

@@ -9,5 +9,5 @@ export function saleTag(signal: SaleSignal): Tag | null {
   const window = `in the last ${CONFIG.salesWindowDays} days`;
   return signal.kind === "sells"
     ? { tone: "good", text: "Sells", title: `At least ${formatQty(signal.soldUnits)} sold ${window}, about ${formatMoney(signal.avgPrice)} each` }
-    : { tone: "warn", text: "Rarely sells", title: `${formatQty(signal.ranOut)} listed units ran out unsold ${window}` };
+    : { tone: "warn", text: "Rarely sells", title: `${formatQty(signal.ranOut)} listed units ran out, probably unsold, ${window}` };
 }
